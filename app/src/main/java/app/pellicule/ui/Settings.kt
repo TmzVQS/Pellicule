@@ -126,6 +126,18 @@ fun SettingsScreen(vm: MainViewModel) {
                         }
                     }
                 }
+                SectionTitle("Copie sur l'ordinateur")
+                val entrepot = remember { context.packageManager.getLaunchIntentForPackage("app.entrepot") }
+                Column(Modifier.fillMaxWidth().clickable {
+                    if (entrepot != null) runCatching { context.startActivity(entrepot) }
+                    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TmzVQS/EntrepotMacDroid/releases/latest"))) }
+                }.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text(if (entrepot != null) "Ouvrir l'Entrepôt" else "Installer l'Entrepôt", fontSize = 16.sp, color = c.onSurface)
+                    Text("L'Entrepôt copie tes photos et vidéos sur ton ordinateur, par le Wi-Fi de la maison, dès qu'une photo est prise. " +
+                        "Elles sont chiffrées sur le téléphone avec ton mot de passe : sur l'ordinateur, personne ne peut les voir sans lui. " +
+                        (if (entrepot != null) "Dans l'Entrepôt : Réglages › Photos et vidéos." else "Il s'installe aussi depuis Dépôt."),
+                        fontSize = 13.sp, color = c.onSurfaceVariant)
+                }
                 SectionTitle("Mises à jour de Pellicule")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -166,8 +178,8 @@ fun SettingsScreen(vm: MainViewModel) {
                 }
                 SwitchRow("Vérifier à l'ouverture", null, auto) { vm.store.setAutoCheckUpdates(it) }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("Pellicule ne contient ni publicité ni pistage. Tes photos ne quittent jamais le téléphone : l'analyse (contenu, visages, " +
-                    "lieux) se fait entièrement dessus. Internet ne sert qu'à vérifier et télécharger les mises à jour de Pellicule (sur GitHub).\n\n" +
+                Text("Pellicule ne contient ni publicité ni pistage. Pellicule n'envoie jamais tes photos nulle part : l'analyse (contenu, visages, " +
+                    "lieux) se fait entièrement sur le téléphone. Internet ne sert qu'à vérifier et télécharger les mises à jour de Pellicule (sur GitHub).\n\n" +
                     "Modèles et données : MobileCLIP (Apple), YuNet (MIT) et SFace (Apache 2.0) d'OpenCV, villes GeoNames (CC BY 4.0), fond de carte Natural Earth (domaine public), lecture du texte PaddleOCR (Apache 2.0).",
                     fontSize = 13.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(horizontal = 20.dp))
             }

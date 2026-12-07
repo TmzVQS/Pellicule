@@ -123,7 +123,11 @@ fun MediaGrid(
     header: (@Composable () -> Unit)? = null,
 ) {
     val byMonth = columns >= 6
-    val sections = remember(items, byMonth, grouped) { if (grouped) Timeline.group(items, { it.date }, byMonth) else listOf(Timeline.Section("tout", "", items)) }
+    // Une photo présente deux fois (résultats réunis) ferait planter la grille : une seule fois chacune
+    val sections = remember(items, byMonth, grouped) {
+        val unique = items.distinctBy { it.id }
+        if (grouped) Timeline.group(unique, { it.date }, byMonth) else listOf(Timeline.Section("tout", "", unique))
+    }
     // Position de chaque élément dans la liste « à plat » (pour sélectionner d'un glissé)
     val flatIndex = remember(sections) { HashMap<Long, Int>().apply { var i = 0; sections.forEach { s -> s.items.forEach { put(it.id, i++) } } } }
     val flat = remember(sections) { sections.flatMap { it.items } }

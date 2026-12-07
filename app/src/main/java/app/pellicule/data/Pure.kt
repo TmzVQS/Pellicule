@@ -124,21 +124,15 @@ object Timeline {
 
     /** [items] déjà triés du plus récent au plus ancien. */
     fun <T> group(items: List<T>, date: (T) -> Long, byMonth: Boolean, now: Long = System.currentTimeMillis()): List<Section<T>> {
-        val out = ArrayList<Section<T>>()
-        var key: String? = null
-        var bucket = ArrayList<T>()
-        var first = 0L
+        // Un même jour ne fait qu'une section, même si la liste n'est pas triée par date (résultats
+        // de plusieurs recherches réunis…) : deux sections de même clé font planter la grille.
+        val buckets = LinkedHashMap<String, Pair<Long, ArrayList<T>>>()
         for (it in items) {
             val d = date(it)
             val k = if (byMonth) monthKey(d) else dayKey(d)
-            if (k != key) {
-                if (key != null) out += Section(key, if (byMonth) monthTitle(first, now) else dayTitle(first, now), bucket)
-                key = k; bucket = ArrayList(); first = d
-            }
-            bucket += it
+            buckets.getOrPut(k) { d to ArrayList() }.second += it
         }
-        if (key != null) out += Section(key, if (byMonth) monthTitle(first, now) else dayTitle(first, now), bucket)
-        return out
+        return buckets.map { (k, v) -> Section(k, if (byMonth) monthTitle(v.first, now) else dayTitle(v.first, now), v.second) }
     }
 
     /** « Il y a 1 an », « Il y a 3 ans » : photos prises le même jour (±1) les années précédentes. */

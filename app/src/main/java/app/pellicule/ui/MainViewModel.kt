@@ -124,8 +124,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun open(items: List<Media>, m: Media) {
-        val i = items.indexOfFirst { it.id == m.id }
-        if (i >= 0) push(Screen.Viewer(items, i))
+        // Une photo en double dans la liste (résultats réunis) ferait planter la visionneuse
+        val unique = items.distinctBy { it.id }
+        val i = unique.indexOfFirst { it.id == m.id }
+        if (i >= 0) push(Screen.Viewer(unique, i))
     }
 
     // ---------------------------------------------------------------- Sélection

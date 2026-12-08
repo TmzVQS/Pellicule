@@ -82,12 +82,16 @@ fun SettingsScreen(vm: MainViewModel) {
         LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
             item {
                 SectionTitle("Ordinateur")
-                Row(Modifier.fillMaxWidth().clickable { vm.push(Screen.WifiShare) }.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Column {
-                        Text("Partage Wi-Fi avec un ordinateur", fontSize = 16.sp, color = c.onSurface)
-                        Text("Sauvegarde tes photos sur l'ordinateur, ou envoie-en sur le téléphone, depuis un navigateur, sans câble ni Internet.",
-                            fontSize = 13.sp, color = c.onSurfaceVariant)
-                    }
+                // DomoTech garde l'identifiant de l'ancien Entrepôt
+                val domotech = remember { context.packageManager.getLaunchIntentForPackage("app.entrepot") }
+                Column(Modifier.fillMaxWidth().clickable {
+                    if (domotech != null) runCatching { context.startActivity(domotech) }
+                    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TmzVQS/DomoTech/releases/latest"))) }
+                }.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                    Text(if (domotech != null) "Ouvrir DomoTech" else "Installer DomoTech", fontSize = 16.sp, color = c.onSurface)
+                    Text("DomoTech copie tes photos et vidéos sur ton ordinateur, par le Wi-Fi de la maison, dès qu'une photo est prise. " +
+                        "Elles sont chiffrées sur le téléphone avec ton mot de passe : sur l'ordinateur, personne ne peut les voir sans lui.",
+                        fontSize = 13.sp, color = c.onSurfaceVariant)
                 }
                 SectionTitle("Analyse sur le téléphone")
                 SwitchRow("Recherche par le contenu, personnes et choses",
@@ -125,18 +129,6 @@ fun SettingsScreen(vm: MainViewModel) {
                                 fontSize = 13.sp, color = c.onSurfaceVariant)
                         }
                     }
-                }
-                SectionTitle("Copie sur l'ordinateur")
-                val entrepot = remember { context.packageManager.getLaunchIntentForPackage("app.entrepot") }
-                Column(Modifier.fillMaxWidth().clickable {
-                    if (entrepot != null) runCatching { context.startActivity(entrepot) }
-                    else runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/TmzVQS/EntrepotMacDroid/releases/latest"))) }
-                }.padding(horizontal = 20.dp, vertical = 12.dp)) {
-                    Text(if (entrepot != null) "Ouvrir l'Entrepôt" else "Installer l'Entrepôt", fontSize = 16.sp, color = c.onSurface)
-                    Text("L'Entrepôt copie tes photos et vidéos sur ton ordinateur, par le Wi-Fi de la maison, dès qu'une photo est prise. " +
-                        "Elles sont chiffrées sur le téléphone avec ton mot de passe : sur l'ordinateur, personne ne peut les voir sans lui. " +
-                        (if (entrepot != null) "Dans l'Entrepôt : Réglages › Photos et vidéos." else "Il s'installe aussi depuis Dépôt."),
-                        fontSize = 13.sp, color = c.onSurfaceVariant)
                 }
                 SectionTitle("Mises à jour de Pellicule")
                 Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -11,6 +11,7 @@ import app.pellicule.data.Media
 import app.pellicule.data.MediaOps
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,9 +91,12 @@ class Indexer(private val context: Context, private val models: Models, private 
     }
 
     /** Analyse ce qui manque parmi [all] (du plus récent au plus ancien). */
-    suspend fun run(all: List<Media>, maxItems: Int = Int.MAX_VALUE) = withContext(Dispatchers.Default) {
-        if (!lock.tryLock()) return@withContext
+    suspend fun run(all: List<Media>, maxItems: Int = Int.MAX_VALUE, onlyCharging: Boolean = false) = withContext(Dispatchers.Default) {
+        // Une analyse est déjà en cours (tâche de fond, ou fin de la précédente) : on attend son tour, puis on prend ce qui reste
+        lock.lock()
         repoItems = all
+        this@Indexer.onlyCharging = onlyCharging
+        var worked = false
         try {
             val known = HashMap<Long, Long>()
             db.readableDatabase.rawQuery("SELECT id, modified FROM media", null).use { c -> while (c.moveToNext()) known[c.getLong(0)] = c.getLong(1) }
@@ -107,11 +111,13 @@ class Indexer(private val context: Context, private val models: Models, private 
             _state.value = IndexState(done, total, todo.isNotEmpty())
             for ((i, m) in todo.withIndex()) {
                 currentCoroutineContext().ensureActive()
+                val t0 = android.os.SystemClock.elapsedRealtime()
+                worked = true
                 runCatching { analyze(m) }.onFailure { android.util.Log.w("Pellicule", "Analyse impossible pour ${m.name}", it) }
                 done++
                 if (i % 5 == 0) _state.value = IndexState(done, total, true)
                 if (i % 40 == 39) { vectors = null; _version.value++ }
-                yield()
+                breathe(android.os.SystemClock.elapsedRealtime() - t0)
             }
             _state.value = IndexState(total, total, false)
             vectors = null
@@ -120,8 +126,25 @@ class Indexer(private val context: Context, private val models: Models, private 
             fillMissingText(present)
         } finally {
             _state.value = _state.value.copy(running = false)
+            if (worked) models.release()
             lock.unlock()
         }
+    }
+
+    @Volatile private var onlyCharging = false
+    private val battery by lazy { context.getSystemService(android.os.BatteryManager::class.java) }
+    private val power by lazy { context.getSystemService(android.os.PowerManager::class.java) }
+
+    /**
+     * Entre deux photos. Sur batterie : deux fois plus de repos que de calcul (le téléphone ne chauffe pas et
+     * l'appli reste fluide). Téléphone déjà chaud, même branché : on attend qu'il refroidisse.
+     */
+    private suspend fun breathe(spentMs: Long) {
+        while (power != null && power.currentThermalStatus >= android.os.PowerManager.THERMAL_STATUS_MODERATE) delay(20_000)
+        val charging = battery?.isCharging == true
+        // Tâche de fond : débranché, on arrête tout de suite (Android ne prévient pas toujours aussitôt)
+        if (onlyCharging && !charging) throw kotlinx.coroutines.CancellationException("débranché")
+        if (charging) yield() else delay((spentMs * 2).coerceAtMost(10_000))
     }
 
     /** Photos dont on a la position mais pas encore la ville (base des villes indisponible lors de l'analyse). */
@@ -144,7 +167,7 @@ class Indexer(private val context: Context, private val models: Models, private 
     /** Descriptions d'images qui contiennent souvent du texte (mesuré : un document ≈ 0,25 ; une photo ordinaire < 0,17). */
     private val textPrompts by lazy {
         listOf("a photo of a document with text", "a photo of a sign with writing", "a screenshot of a phone screen",
-            "a photo of a receipt", "a photo of a book page", "a photo of a whiteboard with text").map { models.textEmbedding(it) }
+            "a photo of a receipt", "a photo of a book page", "a photo of a whiteboard with text").map { models.promptEmbedding(it) }
     }
 
     /** Vaut la peine de lire le texte : capture d'écran, ou photo qui ressemble à un document, un panneau… */
@@ -175,9 +198,10 @@ class Indexer(private val context: Context, private val models: Models, private 
         for ((id, clip) in rows) {
             currentCoroutineContext().ensureActive()
             val m = byId[id] ?: continue
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val text = if (likelyText(m, clip)) readText(m) else null
             w.update("media", ContentValues().apply { put("ocr", text?.takeIf { it.isNotBlank() }); put("ocr_done", 1) }, "id = ?", arrayOf(id.toString()))
-            yield()
+            breathe(android.os.SystemClock.elapsedRealtime() - t0)
         }
         _version.value++
     }
@@ -202,10 +226,11 @@ class Indexer(private val context: Context, private val models: Models, private 
         for (id in ids) {
             currentCoroutineContext().ensureActive()
             val m = byId[id] ?: continue
+            val t0 = android.os.SystemClock.elapsedRealtime()
             val bmp = thumbnail(m, 512) ?: continue
             val s = try { sharpness(bmp) } finally { bmp.recycle() }
             w.update("media", ContentValues().apply { put("sharp", s) }, "id = ?", arrayOf(id.toString()))
-            yield()
+            breathe(android.os.SystemClock.elapsedRealtime() - t0)
         }
     }
 

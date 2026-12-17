@@ -90,6 +90,7 @@ import app.pellicule.ui.TrashScreen
 import app.pellicule.ui.TrimScreen
 import app.pellicule.ui.ViewerScreen
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -126,6 +127,11 @@ class MainActivity : FragmentActivity() {
 
     private fun handle(intent: Intent?) {
         if (intent?.action == Intent.ACTION_VIEW) intent.data?.let { vm.openExternal(it, intent.type) }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (vm.store.autoCheckUpdates.value) vm.app.updater.checkIfDue()
     }
 
     override fun onResume() {
@@ -178,7 +184,8 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
         vm.requestHandled()
         req?.onDone?.invoke(r.resultCode == android.app.Activity.RESULT_OK)
     }
-    LaunchedEffect(request) { request?.let { runCatching { sender.launch(IntentSenderRequest.Builder(it.sender).build()) }.onFailure { vm.requestHandled() } } }
+    // Appli en arrière-plan (on l'a quittée pendant un chiffrement) : Android ignorerait la demande, elle attend le retour
+    LaunchedEffect(request) { request?.let { lifecycle.lifecycle.currentStateFlow.first { s -> s.isAtLeast(Lifecycle.State.RESUMED) }; runCatching { sender.launch(IntentSenderRequest.Builder(it.sender).build()) }.onFailure { vm.requestHandled() } } }
     LaunchedEffect(Unit) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             vm.messages.collect { m ->
@@ -209,15 +216,15 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         Screen.Photos -> PhotosScreen(vm, onMove, onLock)
                         Screen.Search -> SearchScreen(vm)
                         Screen.Albums -> AlbumsScreen(vm)
-                        is Screen.Album -> SetScreen(vm, current.name, all?.filter { it.bucketId == current.bucketId }, onMove, onLock)
-                        is Screen.Collection -> SetScreen(vm, current.kind.title, all?.filter {
+                        is Screen.Album -> SetScreen(vm, current.name, remember(all, current) { all?.filter { it.bucketId == current.bucketId } }, onMove, onLock)
+                        is Screen.Collection -> SetScreen(vm, current.kind.title, remember(all, current) { all?.filter {
                             when (current.kind) {
                                 CollectionKind.FAVORITES -> it.favorite
                                 CollectionKind.VIDEOS -> it.isVideo
                                 CollectionKind.SCREENSHOTS -> it.isScreenshot
                                 CollectionKind.CAMERA -> it.isCamera
                             }
-                        }, onMove, onLock, empty = if (current.kind == CollectionKind.FAVORITES) "Pas encore de favoris : touche le cœur sur une photo." else "Rien ici")
+                        } }, onMove, onLock, empty = if (current.kind == CollectionKind.FAVORITES) "Pas encore de favoris : touche le cœur sur une photo." else "Rien ici")
                         is Screen.Place -> {
                             val places by vm.places.collectAsState()
                             SetScreen(vm, current.city, places.firstOrNull { it.first == current.city }?.second ?: emptyList(), onMove, onLock)
@@ -239,11 +246,11 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
                         is Screen.MyAlbum -> key(current) { MyAlbumScreen(vm, current.id, onMove, onLock) }
                         Screen.Map -> MapScreen(vm)
                         is Screen.MapPhotos -> {
-                            val set = current.ids.toSet()
-                            val items = all?.filter { it.id in set }
+                            val set = remember(current) { current.ids.toHashSet() }
+                            val items = remember(all, current) { all?.filter { it.id in set } }
                             // Titre : les lieux de ces photos (le groupe peut en réunir plusieurs, selon le zoom)
                             val places by vm.places.collectAsState()
-                            val cities = places.filter { (_, list) -> list.any { it.id in set } }.map { it.first }
+                            val cities = remember(places, current) { places.filter { (_, list) -> list.any { it.id in set } }.map { it.first } }
                             val title = when (cities.size) {
                                 0 -> "Sur la carte"
                                 1 -> cities[0]

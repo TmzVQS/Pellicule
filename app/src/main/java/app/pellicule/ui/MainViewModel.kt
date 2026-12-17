@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
 import app.pellicule.PelliculeApp
 import app.pellicule.ai.Person
@@ -142,7 +143,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _request = MutableStateFlow<Request?>(null)
     val request: StateFlow<Request?> = _request.asStateFlow()
-    fun ask(sender: IntentSender, onDone: (Boolean) -> Unit = {}) { _request.value = Request(sender, onDone) }
+    fun ask(sender: () -> IntentSender, onDone: (Boolean) -> Unit = {}) {
+        // Des milliers d'éléments d'un coup : Android refuse la demande (l'appli plantait)
+        val s = runCatching { sender() }.getOrNull()
+        if (s == null) say("Android refuse d'en traiter autant d'un coup : recommence avec moins de photos") else _request.value = Request(s, onDone)
+    }
     fun requestHandled() { _request.value = null }
 
     private val _messages = MutableSharedFlow<Message>(extraBufferCapacity = 8)
@@ -151,40 +156,49 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun plural(n: Int, w: String) = "$n $w" + if (n > 1) "s" else ""
 
+    /**
+     * Android refuse plus de 2 000 éléments par demande (« Tout sélectionner » faisait planter l'appli) : on enchaîne
+     * les demandes, et [finish] reçoit tout ce qui a été accepté.
+     */
+    private fun batches(items: List<Media>, request: (List<Uri>) -> IntentSender, done: List<Media> = emptyList(), finish: (List<Media>) -> Unit) {
+        val part = items.take(2000)
+        ask({ request(part.map { it.uri }) }) { ok ->
+            if (ok && items.size > part.size) batches(items.drop(part.size), request, done + part, finish)
+            else {
+                clearSelection()
+                val all = if (ok) done + part else done
+                if (all.isNotEmpty()) finish(all)
+            }
+        }
+    }
+
     /** Mettre à la corbeille d'Android (30 jours), avec « Annuler ». */
     fun trash(items: List<Media>) {
         if (items.isEmpty()) return
-        val uris = items.map { it.uri }
-        ask(MediaOps.trashRequest(app, uris)) { ok ->
-            clearSelection()
-            if (ok) say(plural(items.size, "élément") + " mis à la corbeille", "Annuler") { restore(items) }
+        batches(items, { MediaOps.trashRequest(app, it) }) { done ->
+            say(plural(done.size, "élément") + " mis à la corbeille", "Annuler") { restore(done) }
         }
     }
 
     fun restore(items: List<Media>) {
-        ask(MediaOps.trashRequest(app, items.map { it.uri }, trash = false)) { ok ->
-            clearSelection()
-            if (ok) { say(plural(items.size, "élément") + " restauré" + if (items.size > 1) "s" else ""); refreshTrash() }
+        batches(items, { MediaOps.trashRequest(app, it, trash = false) }) { done ->
+            say(plural(done.size, "élément") + " restauré" + if (done.size > 1) "s" else ""); refreshTrash()
         }
     }
 
     fun deleteForever(items: List<Media>) {
-        ask(MediaOps.deleteRequest(app, items.map { it.uri })) { ok ->
-            clearSelection()
-            if (ok) { say(plural(items.size, "élément") + " supprimé" + (if (items.size > 1) "s" else "") + " définitivement"); refreshTrash() }
+        batches(items, { MediaOps.deleteRequest(app, it) }) { done ->
+            say(plural(done.size, "élément") + " supprimé" + (if (done.size > 1) "s" else "") + " définitivement"); refreshTrash()
         }
     }
 
     fun favorite(items: List<Media>, on: Boolean) {
-        ask(MediaOps.favoriteRequest(app, items.map { it.uri }, on)) { ok ->
-            clearSelection()
-            if (ok) say(if (on) "Ajouté aux favoris" else "Retiré des favoris")
-        }
+        batches(items, { MediaOps.favoriteRequest(app, it, on) }) { say(if (on) "Ajouté aux favoris" else "Retiré des favoris") }
     }
 
     /** Déplacer vers un autre album (dossier). */
     fun move(items: List<Media>, relativePath: String) {
-        ask(MediaOps.writeRequest(app, items.map { it.uri })) { ok ->
+        ask({ MediaOps.writeRequest(app, items.map { it.uri }) }) { ok ->
             if (!ok) return@ask
             viewModelScope.launch {
                 val n = MediaOps.move(app, items.map { it.uri }, relativePath)
@@ -215,7 +229,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onBusy(false)
             clearSelection()
             if (ok.isEmpty()) { say("Impossible de les mettre dans le dossier verrouillé"); return@launch }
-            ask(MediaOps.deleteRequest(app, ok.map { it.uri })) { deleted ->
+            ask({ MediaOps.deleteRequest(app, ok.map { it.uri }) }) { deleted ->
                 say(if (deleted) plural(ok.size, "élément") + " dans le dossier verrouillé"
                 else "Copiés dans le dossier verrouillé, mais les originaux sont restés dans la galerie")
             }
@@ -254,8 +268,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _places = MutableStateFlow<List<Pair<String, List<Media>>>>(emptyList())
     val places: StateFlow<List<Pair<String, List<Media>>>> = _places.asStateFlow()
 
+    private var insightsJob: Job? = null
+
     fun refreshInsights() {
-        viewModelScope.launch(Dispatchers.Default) {
+        insightsJob?.cancel()
+        insightsJob = viewModelScope.launch(Dispatchers.Default) {
+            delay(150) // plusieurs changements d'affilée : un seul calcul
             val all = repo.all.value ?: return@launch
             if (!store.ai.value) { _people.value = emptyList(); _things.value = emptyList(); _places.value = emptyList(); return@launch }
             runCatching { _people.value = app.indexer.persons() }
@@ -271,19 +289,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var indexJob: Job? = null
 
-    /** Lance l'analyse des nouvelles photos (si elle est activée), appli ouverte. */
+    /**
+     * Lance l'analyse des nouvelles photos (si elle est activée), appli visible. Liste changée pendant l'analyse
+     * (photos ajoutées ou supprimées) : elle reprend avec la nouvelle liste, là où elle en était.
+     */
     fun startIndexing() {
-        if (!store.ai.value || indexJob?.isActive == true) return
-        indexJob = viewModelScope.launch {
-            // Des photos arrivées pendant l'analyse : on repasse jusqu'à ce que la liste ne bouge plus
-            var last: List<Media>? = null
-            while (true) {
-                val all = repo.all.value ?: break
-                if (all === last) break
-                last = all
-                withContext(Dispatchers.Default) { app.indexer.run(all) }
-            }
-        }
+        if (!store.ai.value) return
+        val all = repo.all.value ?: return
+        indexJob?.cancel()
+        indexJob = viewModelScope.launch(Dispatchers.Default) { app.indexer.run(all) }
     }
 
     fun stopIndexing() { indexJob?.cancel() }
@@ -387,7 +401,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         repo.start()
         // Nouvelles photos, ou analyse avancée : on met à jour lieux, personnes et choses
-        viewModelScope.launch { repo.all.collect { if (it != null) { refreshInsights(); startIndexing() } } }
+        viewModelScope.launch { repo.all.collect { if (it != null) refreshInsights() } }
+        // Analyse seulement appli visible : elle s'arrête dès qu'on la quitte (la tâche de fond prend le relais pendant la charge)
+        viewModelScope.launch {
+            androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                try { repo.all.collect { if (it != null) startIndexing() } } finally { stopIndexing() }
+            }
+        }
         viewModelScope.launch { app.indexer.version.collect { refreshInsights() } }
     }
 }

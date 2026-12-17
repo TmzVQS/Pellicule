@@ -116,6 +116,13 @@ private fun askBiometric(activity: FragmentActivity, title: String, cipher: Ciph
 fun LockedScreen(vm: MainViewModel) {
     val app = LocalContext.current.applicationContext as PelliculeApp
     val state by app.vault.state.collectAsState()
+    // Contenu privé : ni capture d'écran, ni aperçu dans les applis récentes
+    val window = (LocalContext.current as? android.app.Activity)?.window
+    val open = state is Vault.State.Unlocked
+    androidx.compose.runtime.DisposableEffect(open) {
+        if (open) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     when (val s = state) {
         Vault.State.NotSetUp -> VaultIntro(vm, app.vault)
         Vault.State.Locked -> VaultLocked(vm, app.vault)

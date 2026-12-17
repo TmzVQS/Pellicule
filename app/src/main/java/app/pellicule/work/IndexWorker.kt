@@ -8,6 +8,8 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.pellicule.PelliculeApp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
 
@@ -20,7 +22,7 @@ class IndexWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val app = applicationContext as PelliculeApp
         if (!app.store.ai.value) return Result.success()
         val all = app.repo.query(trashed = false)
-        withTimeoutOrNull(9 * 60_000L) { app.indexer.run(all) }
+        try { withTimeoutOrNull(9 * 60_000L) { app.indexer.run(all, onlyCharging = true) } } catch (e: kotlinx.coroutines.CancellationException) { currentCoroutineContext().ensureActive() }
         return Result.success()
     }
 

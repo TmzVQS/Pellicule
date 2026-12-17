@@ -69,7 +69,7 @@ class Vault(private val context: Context) {
 
     // ---------------------------------------------------------------- Création, déverrouillage
 
-    suspend fun create(pin: String) = withContext(Dispatchers.Default) {
+    suspend fun create(pin: String) = finishing { withContext(Dispatchers.Default) {
         lock.withLock {
             if (keysFile.exists()) throw IOException("Le coffre existe déjà")
             dir.mkdirs(); dataDir.mkdirs(); thumbDir.mkdirs()
@@ -81,9 +81,9 @@ class Vault(private val context: Context) {
                 .put("pin", b64(VaultCrypto.seal(master, kek))).put("fails", 0).put("until", 0))
             key = master
             saveIndex(emptyList())
-            _state.value = State.Unlocked(emptyList())
+            show(emptyList())
         }
-    }
+    } }
 
     /** Temps d'attente restant avant un nouvel essai (ms), après trop d'erreurs. */
     fun waitMs(): Long = (readKeys()?.optLong("until") ?: 0L).minus(System.currentTimeMillis()).coerceAtLeast(0)
@@ -111,8 +111,29 @@ class Vault(private val context: Context) {
     fun failures(): Int = readKeys()?.optInt("fails") ?: 0
 
     private fun open(master: ByteArray) {
-        key = master
-        _state.value = State.Unlocked(loadIndex())
+        synchronized(this) { lockAfter = false; key = master }
+        show(try { loadIndex() } catch (e: Exception) { synchronized(this) { wipe() }; throw e })
+    }
+
+    /** Contenu du dossier, tenu à jour même s'il vient d'être refermé pendant un chiffrement. */
+    @Volatile private var content: List<VaultItem> = emptyList()
+
+    private fun show(list: List<VaultItem>) { synchronized(this) { content = list; if (!lockAfter) _state.value = State.Unlocked(list) } }
+
+    // Un ajout, un retour dans la galerie ou une suppression en cours garde la clé jusqu'au bout : l'effacer au
+    // milieu (appli quittée pendant le chiffrement d'une longue vidéo) faisait échouer tout ce qui restait.
+    private var working = 0
+    private var lockAfter = false
+
+    private suspend fun <T> finishing(block: suspend () -> T): T {
+        synchronized(this) { working++ }
+        try { return block() } finally { synchronized(this) { if (--working == 0 && lockAfter) wipe() } }
+    }
+
+    private fun wipe() {
+        val k = key
+        key = null; content = emptyList(); lockAfter = false
+        k?.fill(0)
     }
 
     /** Vrai pendant que le sélecteur d'Android est ouvert pour ajouter des fichiers : on ne verrouille pas. */
@@ -121,10 +142,9 @@ class Vault(private val context: Context) {
     /** Départ de l'appli : verrouillage, sauf pendant un ajout par le sélecteur d'Android. */
     fun onAppHidden() { if (!holdOpen) lockNow() }
 
-    fun lockNow() {
-        key?.fill(0)
-        key = null
+    fun lockNow() = synchronized(this) {
         if (keysFile.exists()) _state.value = State.Locked
+        if (key != null && working > 0) lockAfter = true else wipe()
     }
 
     /** Efface les fichiers déchiffrés pour d'autres applis. */
@@ -213,20 +233,20 @@ class Vault(private val context: Context) {
 
     private fun requireKey() = key ?: throw IOException("Le coffre est verrouillé")
 
-    private fun items(): List<VaultItem> = (state.value as? State.Unlocked)?.items.orEmpty()
+    private fun items(): List<VaultItem> = content
 
     /**
      * Chiffre des photos de la galerie dans le dossier verrouillé. Renvoie celles qui y sont bien
      * (leurs originaux sont ensuite supprimés de la galerie, après confirmation d'Android).
      */
-    suspend fun addMedia(items: List<Media>, onProgress: (Int) -> Unit = {}): List<Media> = withContext(Dispatchers.IO) {
+    suspend fun addMedia(items: List<Media>, onProgress: (Int) -> Unit = {}): List<Media> = finishing { withContext(Dispatchers.IO) {
         val cr = context.contentResolver
         items.filterIndexed { i, m ->
             onProgress(i)
             add(m.name, m.relativePath, m.size, m.mime, m.date, { cr.openInputStream(m.uri) ?: throw IOException("Fichier illisible") },
                 thumbSource = { runCatching { cr.loadThumbnail(m.uri, android.util.Size(512, 512), null) }.getOrNull() }) != null
         }
-    }
+    } }
 
     private suspend fun add(name: String, origin: String, size: Long, mime: String, date: Long, open: () -> InputStream, thumbSource: () -> Bitmap?): VaultItem? = lock.withLock {
         val k = requireKey()
@@ -243,7 +263,7 @@ class Vault(private val context: Context) {
             val item = VaultItem(id, name, origin, if (size >= 0) size else written, System.currentTimeMillis(), mime, date)
             val list = items() + item
             saveIndex(list)
-            _state.value = State.Unlocked(list)
+            show(list)
             item
         } catch (e: Exception) {
             out.delete(); File(thumbDir, id).delete()
@@ -271,7 +291,7 @@ class Vault(private val context: Context) {
     }
 
     /** Remet des éléments dans la galerie, dans leur album d'origine (sinon « Pictures/Pellicule »), avec leur date. */
-    suspend fun export(selected: List<VaultItem>): Int = withContext(Dispatchers.IO) {
+    suspend fun export(selected: List<VaultItem>): Int = finishing { withContext(Dispatchers.IO) {
         var n = 0
         lock.withLock {
             val k = requireKey()
@@ -297,29 +317,30 @@ class Vault(private val context: Context) {
                 n++
                 val list = items().filter { it.id != item.id }
                 saveIndex(list)
-                _state.value = State.Unlocked(list)
+                show(list)
             }
         }
         n
-    }
+    } }
 
-    suspend fun delete(selected: List<VaultItem>) = withContext(Dispatchers.IO) {
+    suspend fun delete(selected: List<VaultItem>) = finishing { withContext(Dispatchers.IO) {
         lock.withLock {
             requireKey()
             selected.forEach { File(dataDir, it.id).delete(); File(thumbDir, it.id).delete() }
             val list = items().filter { i -> selected.none { it.id == i.id } }
             saveIndex(list)
-            _state.value = State.Unlocked(list)
+            show(list)
         }
-    }
+    } }
 
-    suspend fun rename(item: VaultItem, name: String) = withContext(Dispatchers.IO) {
+    suspend fun rename(item: VaultItem, name: String) = finishing { withContext(Dispatchers.IO) {
         lock.withLock {
+            requireKey()
             val list = items().map { if (it.id == item.id) it.copy(name = name) else it }
             saveIndex(list)
-            _state.value = State.Unlocked(list)
+            show(list)
         }
-    }
+    } }
 
     /** Supprime le coffre et tout son contenu (code oublié). */
     fun destroy() {

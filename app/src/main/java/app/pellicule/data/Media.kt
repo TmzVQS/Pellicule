@@ -66,7 +66,10 @@ class MediaRepo(private val context: Context, private val scope: CoroutineScope)
     private var observing = false
 
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean) = scheduleReload()
+        override fun onChange(selfChange: Boolean) {
+            // Appli en arrière-plan : la liste est relue au retour, pas à chaque photo prise entre-temps
+            if (androidx.lifecycle.ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) scheduleReload()
+        }
     }
 
     fun start() {

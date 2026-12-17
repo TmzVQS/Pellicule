@@ -32,7 +32,8 @@ class PelliculeApp : Application(), SingletonImageLoader.Factory {
     lateinit var vault: Vault; private set
 
     /** Modèles d'IA et analyse : chargés seulement quand on s'en sert. */
-    val models by lazy { Models(this) }
+    private val modelsLazy = lazy { Models(this) }
+    val models by modelsLazy
     /** Albums à soi (des listes de photos, rien n'est déplacé). */
     val albums by lazy { app.pellicule.data.UserAlbums(java.io.File(filesDir, "albums.json")) }
     val geocoder by lazy { assets.open("cities.dat").use { Geocoder.load(it) } }
@@ -40,7 +41,7 @@ class PelliculeApp : Application(), SingletonImageLoader.Factory {
     val search by lazy { Search(models, indexer) }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context).components { add(VideoFrameDecoder.Factory()) }.build()
+        ImageLoader.Builder(context).components { add(app.pellicule.data.GalleryThumb.Factory()); add(VideoFrameDecoder.Factory()) }.build()
 
     override fun onCreate() {
         super.onCreate()
@@ -52,9 +53,12 @@ class PelliculeApp : Application(), SingletonImageLoader.Factory {
         // Dossier verrouillé : fermé dès qu'on quitte l'appli
         ProcessLifecycleOwner.get().lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { vault.clearOpened() }
-            override fun onStop(owner: LifecycleOwner) { vault.onAppHidden() }
+            override fun onStop(owner: LifecycleOwner) {
+                vault.onAppHidden()
+                // Modèles d'IA rendus (plusieurs centaines de Mo) : rechargés à la prochaine recherche ou analyse
+                if (modelsLazy.isInitialized()) models.release()
+            }
         })
         IndexWorker.schedule(this)
-        scope.launch { if (store.autoCheckUpdates.value) updater.check() }
     }
 }

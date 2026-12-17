@@ -117,7 +117,9 @@ fun share(context: Context, items: List<Media>) {
     }
     intent.clipData = ClipData.newRawUri(null, uris.first()).apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
     intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    context.startActivity(Intent.createChooser(intent, "Partager"))
+    runCatching { context.startActivity(Intent.createChooser(intent, "Partager")) }.onFailure {
+        android.widget.Toast.makeText(context, "Trop d'éléments à partager d'un coup : recommence avec moins de photos.", android.widget.Toast.LENGTH_LONG).show()
+    }
 }
 
 private fun openWith(context: Context, m: Media) = runCatching {
@@ -158,6 +160,10 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
         delay(4000)
         if (pager.currentPage < items.lastIndex) pager.animateScrollToPage(pager.currentPage + 1) else slideshow = false
     }
+
+    // Diaporama : l'écran reste allumé
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(slideshow) { view.keepScreenOn = slideshow; onDispose { view.keepScreenOn = false } }
 
     fun removeCurrent() {
         val i = pager.currentPage
@@ -210,10 +216,10 @@ fun ViewerScreen(vm: MainViewModel, items0: List<Media>, start: Int, onMove: (Li
                     if (!live.isVideo) ViewerAction(Icons.Rounded.Edit, "Modifier") { vm.push(Screen.Editor(live)) }
                     else ViewerAction(Icons.Rounded.ContentCut, "Couper") { vm.push(Screen.Trim(live)) }
                     if (inGallery) ViewerAction(if (live.favorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder, "Favori", tint = if (live.favorite) Color(0xFFFF5C6C) else Color.White) {
-                        vm.ask(MediaOps.favoriteRequest(context, listOf(live.uri), !live.favorite)) { }
+                        vm.ask({ MediaOps.favoriteRequest(context, listOf(live.uri), !live.favorite) }) { }
                     }
                     if (inGallery) ViewerAction(Icons.Rounded.Delete, "Supprimer") {
-                        vm.ask(MediaOps.trashRequest(context, listOf(live.uri))) { ok ->
+                        vm.ask({ MediaOps.trashRequest(context, listOf(live.uri)) }) { ok ->
                             if (ok) { vm.say("Mis à la corbeille", "Annuler") { vm.restore(listOf(live)) }; removeCurrent() }
                         }
                     }
@@ -339,10 +345,12 @@ private fun MotionVideo(m: Media, offset: Long, onEnd: () -> Unit) {
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val f = File(context.cacheDir, "animee-${m.id}.mp4")
+                val tmp = File(f.path + ".tmp")
                 if (!f.exists()) context.contentResolver.openInputStream(m.uri)!!.use { s ->
                     var skip = offset
                     while (skip > 0) { val k = s.skip(skip); if (k <= 0) break; skip -= k }
-                    f.outputStream().use { s.copyTo(it) }
+                    tmp.outputStream().use { s.copyTo(it) }
+                    tmp.renameTo(f) // entière seulement (sinon, coupée en route, elle restait illisible)
                 }
                 f
             }.getOrNull()
@@ -351,9 +359,10 @@ private fun MotionVideo(m: Media, offset: Long, onEnd: () -> Unit) {
     val f = file ?: return
     val player = remember { ExoPlayer.Builder(context).build().apply { repeatMode = Player.REPEAT_MODE_ONE; volume = 0f } }
     DisposableEffect(f) {
-        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); player.prepare(); player.play()
-        onDispose { player.release() }
+        player.setMediaItem(MediaItem.fromUri(Uri.fromFile(f))); player.prepare()
+        onDispose { player.release(); f.delete() }
     }
+    androidx.lifecycle.compose.LifecycleStartEffect(f) { player.play(); onStopOrDispose { player.pause() } }
     AndroidView({ PlayerView(it).apply { this.player = player; useController = false } }, Modifier.fillMaxSize().clickable { onEnd() })
 }
 
@@ -374,14 +383,22 @@ private fun VideoPage(m: Media, active: Boolean, onChrome: (Boolean) -> Unit) {
 @Composable
 private fun ActiveVideo(m: Media, onChrome: (Boolean) -> Unit) {
     val context = LocalContext.current
-    val player = remember(m.id) { ExoPlayer.Builder(context).build() }
+    // Met en pause la musique en cours, et se met en pause si les écouteurs sont débranchés
+    val player = remember(m.id) {
+        ExoPlayer.Builder(context).setHandleAudioBecomingNoisy(true).setAudioAttributes(androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(androidx.media3.common.C.USAGE_MEDIA).setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE).build(), true).build()
+    }
     DisposableEffect(m.id) {
         player.setMediaItem(MediaItem.fromUri(m.uri)); player.prepare()
         onDispose { player.release() }
     }
     LaunchedEffect(Unit) { player.playWhenReady = true }
+    // Appli quittée ou écran éteint : la vidéo s'arrête (elle continuait, son compris)
+    androidx.lifecycle.compose.LifecycleStartEffect(m.id) { onStopOrDispose { player.pause() } }
     AndroidView({ PlayerView(it).apply {
         this.player = player
+        // L'écran ne s'éteint pas pendant la lecture
+        player.addListener(object : Player.Listener { override fun onIsPlayingChanged(playing: Boolean) { keepScreenOn = playing } })
         controllerShowTimeoutMs = 2500
         setShowNextButton(false); setShowPreviousButton(false)
         // Les barres de Pellicule apparaissent et disparaissent avec les commandes du lecteur

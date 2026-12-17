@@ -222,7 +222,8 @@ fun PhotosScreen(vm: MainViewModel, onMove: (List<Media>, Boolean) -> Unit, onLo
     val showMemories by vm.store.memories.collectAsState()
     val index by vm.app.indexer.state.collectAsState()
     val all = remember(all0, hidden) { all0.orEmpty().filter { it.bucketId !in hidden } }
-    val memories = remember(all, showMemories) { if (showMemories) Timeline.memories(all, { it.date }) else emptyMap() }
+    val today = rememberToday()
+    val memories = remember(all, showMemories, today) { if (showMemories) Timeline.memories(all, { it.date }) else emptyMap() }
     val state = vm.gridState(Screen.Photos)
     Column(Modifier.fillMaxSize()) {
         if (selection.isNotEmpty()) SelectionBar(vm, all, onMove, onLock)

@@ -111,6 +111,11 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
         for (i in 0 until n) frame((total * (i + 0.5f) / n).toLong(), 160)?.let { out += it; value = out.toList() }
     }
 
+    // Découpe en cours : l'écran reste allumé jusqu'au bout
+    val view = androidx.compose.ui.platform.LocalView.current
+    val cutting = progress >= 0f
+    DisposableEffect(cutting) { view.keepScreenOn = cutting; onDispose { view.keepScreenOn = false } }
+
     val changed = range.start > 0f || range.endInclusive < total
     val tooShort = range.endInclusive - range.start < 1000f
     fun leave() { if (changed && progress < 0f) askLeave = true else vm.back() }

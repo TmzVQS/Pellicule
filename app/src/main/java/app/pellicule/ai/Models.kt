@@ -45,15 +45,38 @@ class Models(private val context: Context) {
         return env.createSession(buf, options)
     }
 
+    // ---------------------------------------------------------------- Chargement et libération
+
+    private val sessions = HashMap<String, OrtSession>()
+    private var users = 0
+    private var releaseWanted = false
+
+    private fun open(asset: String, options: OrtSession.SessionOptions): OrtSession =
+        synchronized(sessions) { sessions.getOrPut(asset) { session(asset, options) } }
+
+    private fun closeAll() {
+        sessions.values.forEach { runCatching { it.close() } }
+        sessions.clear(); mapped.clear()
+        releaseWanted = false
+    }
+
+    /** Rend la mémoire des modèles (dès que le calcul en cours est fini) ; ils se rechargent au besoin. */
+    fun release() = synchronized(sessions) { if (users == 0) closeAll() else releaseWanted = true }
+
+    private inline fun <T> using(block: () -> T): T {
+        synchronized(sessions) { users++ }
+        try { return block() } finally { synchronized(sessions) { if (--users == 0 && releaseWanted) closeAll() } }
+    }
+
     init {
         // Copies des modèles faites par les versions précédentes (jusqu'à 400 Mo) : plus utiles
         File(context.noBackupFilesDir, "models").takeIf { it.exists() }?.deleteRecursively()
     }
 
-    private val clipImage by lazy { session("clip_image.onnx") }
-    private val clipText by lazy { session("clip_text.onnx") }
-    private val faceDetect by lazy { session("face_detect.onnx") }
-    private val faceEmbed by lazy { session("face_embed.onnx") }
+    private val clipImage get() = open("clip_image.onnx", opts)
+    private val clipText get() = open("clip_text.onnx", opts)
+    private val faceDetect get() = open("face_detect.onnx", opts)
+    private val faceEmbed get() = open("face_embed.onnx", opts)
     private val tokenizer by lazy { ClipTokenizer.fromJson(context.assets.open("models/clip_tokenizer.json").bufferedReader().readText()) }
 
     private fun floats(n: Int): FloatBuffer = ByteBuffer.allocateDirect(n * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -61,7 +84,7 @@ class Models(private val context: Context) {
     // ---------------------------------------------------------------- CLIP
 
     /** Vecteur d'une image (512 valeurs, normalisé). */
-    fun imageEmbedding(src: Bitmap): FloatArray {
+    fun imageEmbedding(src: Bitmap): FloatArray { using {
         val size = 256
         // Plus petit côté à 256 puis recadrage central (comme à l'entraînement)
         val scale = size.toFloat() / minOf(src.width, src.height)
@@ -87,10 +110,10 @@ class Models(private val context: Context) {
                 return FaceMath.normalize((r[0].value as Array<FloatArray>)[0])
             }
         }
-    }
+    } }
 
     /** Vecteur d'un texte (anglais). */
-    fun textEmbedding(text: String): FloatArray {
+    fun textEmbedding(text: String): FloatArray { using {
         val ids = tokenizer.encode(text)
         OnnxTensor.createTensor(env, LongBuffer.wrap(ids), longArrayOf(1, ids.size.toLong())).use { t ->
             clipText.run(mapOf("input_ids" to t)).use { r ->
@@ -98,6 +121,17 @@ class Models(private val context: Context) {
                 return FaceMath.normalize((r[0].value as Array<FloatArray>)[0])
             }
         }
+    } }
+
+    /**
+     * Vecteur d'une description fixe de l'appli (« Choses », repérage des documents) : calculé une fois puis gardé,
+     * au lieu de charger le modèle de texte à chaque ouverture.
+     */
+    fun promptEmbedding(text: String): FloatArray {
+        val size = context.assets.openFd("models/clip_text.onnx").use { it.length }
+        val f = File(File(context.cacheDir, "textes").apply { mkdirs() }, "$size-" + Integer.toHexString(text.hashCode()))
+        runCatching { if (f.length() > 0) return IndexDb.fromBlob(f.readBytes()) }
+        return textEmbedding(text).also { v -> runCatching { File(f.path + ".tmp").let { t -> t.writeBytes(IndexDb.toBlob(v)); t.renameTo(f) } } }
     }
 
     // ---------------------------------------------------------------- Lecture du texte (PaddleOCR)
@@ -109,13 +143,13 @@ class Models(private val context: Context) {
         setCPUArenaAllocator(false)
         setMemoryPatternOptimization(false)
     }
-    private val ocrDet by lazy { session("ocr_det.onnx", ocrOpts) }
-    private val ocrRec by lazy { session("ocr_rec.onnx", ocrOpts) }
+    private val ocrDet get() = open("ocr_det.onnx", ocrOpts)
+    private val ocrRec get() = open("ocr_rec.onnx", ocrOpts)
     private val ocrDict by lazy { context.assets.open("models/ocr_dict.txt").bufferedReader().readLines() }
 
     /** Texte d'une image (lignes dans l'ordre de lecture), lignes peu sûres écartées. */
     @Synchronized
-    fun readText(src: Bitmap): String {
+    fun readText(src: Bitmap): String { using {
         val limit = 960
         val s = minOf(1f, limit.toFloat() / maxOf(src.width, src.height))
         val nw = maxOf(32, (src.width * s / 32).roundToInt() * 32); val nh = maxOf(32, (src.height * s / 32).roundToInt() * 32)
@@ -146,7 +180,7 @@ class Models(private val context: Context) {
             if (text.isNotBlank() && conf >= 0.6f) lines += text
         }
         return lines.joinToString("\n")
-    }
+    } }
 
     private fun readLine(crop: Bitmap): Pair<String, Float> {
         val h = 48; val w = (h * crop.width.toFloat() / crop.height).roundToInt().coerceIn(16, 3200)
@@ -176,7 +210,7 @@ class Models(private val context: Context) {
     // ---------------------------------------------------------------- Visages
 
     /** Visages d'une image (coordonnées dans l'image donnée). */
-    fun detectFaces(src: Bitmap, threshold: Float = 0.82f): List<Face> {
+    fun detectFaces(src: Bitmap, threshold: Float = 0.82f): List<Face> { using {
         val n = FaceMath.INPUT
         // Image réduite dans un carré 640 (sans déformation), le reste en noir
         val scale = n.toFloat() / maxOf(src.width, src.height)
@@ -211,10 +245,10 @@ class Models(private val context: Context) {
                 }
             }
         }
-    }
+    } }
 
     /** Signature d'un visage (128 valeurs, normalisée) après alignement sur le modèle 112×112. */
-    fun faceEmbedding(src: Bitmap, face: Face): FloatArray {
+    fun faceEmbedding(src: Bitmap, face: Face): FloatArray { using {
         val (a, b, tx, ty) = FaceMath.similarity(face.landmarks).toList()
         val aligned = Bitmap.createBitmap(112, 112, Bitmap.Config.ARGB_8888)
         Canvas(aligned).drawBitmap(src, Matrix().apply { setValues(floatArrayOf(a, -b, tx, b, a, ty, 0f, 0f, 1f)) }, Paint(Paint.FILTER_BITMAP_FLAG))
@@ -236,7 +270,7 @@ class Models(private val context: Context) {
                 return FaceMath.normalize((r[0].value as Array<FloatArray>)[0])
             }
         }
-    }
+    } }
 
     /** Vignette d'un visage (carrée, avec un peu de marge), pour l'album « Personnes ». */
     fun faceThumb(src: Bitmap, face: Face, size: Int = 192): Bitmap {

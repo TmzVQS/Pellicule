@@ -80,6 +80,14 @@ fun formatDuration(ms: Long): String {
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, (s / 60) % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
+/** Le jour où l'on regarde : suit la date quand l'appli est restée ouverte la nuit (« Aujourd'hui », souvenirs). */
+@Composable
+fun rememberToday(): java.time.LocalDate {
+    var day by remember { mutableStateOf(java.time.LocalDate.now()) }
+    androidx.lifecycle.compose.LifecycleStartEffect(Unit) { day = java.time.LocalDate.now(); onStopOrDispose { } }
+    return day
+}
+
 /** Vignette : photo recadrée, durée pour les vidéos, cœur des favoris, coche en sélection. */
 @Composable
 fun Thumb(m: Media, selected: Boolean, selecting: Boolean, modifier: Modifier = Modifier, corner: Int = 0, square: Boolean = true) {
@@ -87,7 +95,7 @@ fun Thumb(m: Media, selected: Boolean, selecting: Boolean, modifier: Modifier = 
     val c = MaterialTheme.colorScheme
     Box(modifier.let { if (square) it.aspectRatio(1f) else it }.clip(RoundedCornerShape(corner.dp)).background(c.surfaceContainerHigh)) {
         AsyncImage(
-            model = ImageRequest.Builder(context).data(m.uri).size(320).precision(Precision.INEXACT).crossfade(120)
+            model = ImageRequest.Builder(context).data(app.pellicule.data.GalleryThumb(m.uri)).size(320).precision(Precision.INEXACT).crossfade(120)
                 .memoryCacheKey("t${m.id}-${m.modified}").build(),
             contentDescription = m.name, contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize().padding(if (selected) 10.dp else 0.dp).clip(RoundedCornerShape(if (selected) 10.dp else 0.dp)),
@@ -124,7 +132,8 @@ fun MediaGrid(
 ) {
     val byMonth = columns >= 6
     // Une photo présente deux fois (résultats réunis) ferait planter la grille : une seule fois chacune
-    val sections = remember(items, byMonth, grouped) {
+    val today = rememberToday()
+    val sections = remember(items, byMonth, grouped, today) {
         val unique = items.distinctBy { it.id }
         if (grouped) Timeline.group(unique, { it.date }, byMonth) else listOf(Timeline.Section("tout", "", unique))
     }

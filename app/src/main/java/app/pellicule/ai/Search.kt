@@ -17,7 +17,7 @@ class Search(private val models: Models, private val indexer: Indexer) {
     private val textCache = HashMap<String, FloatArray>()
 
     @Synchronized
-    private fun text(prompt: String): FloatArray = textCache.getOrPut(prompt) { models.textEmbedding(prompt) }
+    private fun text(prompt: String): FloatArray = textCache.getOrPut(prompt) { if (prompt in KEPT) models.promptEmbedding(prompt) else models.textEmbedding(prompt) }
 
     /** Scores CLIP de toutes les photos analysées pour une description anglaise. */
     fun scores(prompt: String): Map<Long, Float> {
@@ -124,11 +124,18 @@ class Search(private val models: Models, private val indexer: Indexer) {
 
         private val MONTHS = listOf("janvier", "fevrier", "mars", "avril", "mai", "juin", "juillet", "aout", "septembre", "octobre", "novembre", "decembre")
 
-        fun norm(s: String) = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+        private val KEPT = THINGS.map { it.prompt }.toSet()
+        private val ACCENTS = Regex("\\p{M}+")
+        private val SPACES = Regex("\\s+")
+
+        fun norm(s: String): String {
+            val low = s.lowercase()
+            return if (low.all { it.code < 128 }) low else Normalizer.normalize(low, Normalizer.Form.NFD).replace(ACCENTS, "")
+        }
 
         /** « 2025 », « juillet », « juillet 2025 » → (année, mois 0-11). */
         fun dateOf(q: String): Pair<Int?, Int?> {
-            val words = norm(q).split(Regex("\\s+"))
+            val words = norm(q).split(SPACES)
             val year = words.firstNotNullOfOrNull { w -> w.toIntOrNull()?.takeIf { it in 1990..2100 } }
             val month = words.firstNotNullOfOrNull { w -> MONTHS.indexOf(w).takeIf { it >= 0 } }
             // Une recherche qui n'est qu'une date

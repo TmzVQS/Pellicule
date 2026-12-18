@@ -56,7 +56,8 @@ class PelliculeApp : Application(), SingletonImageLoader.Factory {
             override fun onStop(owner: LifecycleOwner) {
                 vault.onAppHidden()
                 // Modèles d'IA rendus (plusieurs centaines de Mo) : rechargés à la prochaine recherche ou analyse
-                if (modelsLazy.isInitialized()) models.release()
+                // (sauf pendant l'analyse qui continue appli fermée : elle les rend elle-même à la fin)
+                if (modelsLazy.isInitialized() && !indexer.state.value.running) models.release()
             }
         })
         IndexWorker.schedule(this)

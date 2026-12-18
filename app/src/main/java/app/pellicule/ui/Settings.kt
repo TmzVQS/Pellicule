@@ -69,6 +69,7 @@ fun SettingsScreen(vm: MainViewModel) {
     val scope = rememberCoroutineScope()
     val ai by vm.store.ai.collectAsState()
     val memories by vm.store.memories.collectAsState()
+    val bgIndex by vm.store.bgIndex.collectAsState()
     val auto by vm.store.autoCheckUpdates.collectAsState()
     val update by vm.app.updater.state.collectAsState()
     val index by vm.app.indexer.state.collectAsState()
@@ -97,7 +98,11 @@ fun SettingsScreen(vm: MainViewModel) {
                 SwitchRow("Recherche par le contenu, personnes et choses",
                     "Les photos sont analysées par des modèles d'IA intégrés à Pellicule. Rien ne quitte le téléphone.", ai) { on ->
                     vm.store.setAi(on)
-                    if (on) vm.startIndexing() else { vm.stopIndexing(); vm.refreshInsights() }
+                    if (on) vm.startIndexing() else { vm.stopAllIndexing(); vm.refreshInsights() }
+                }
+                if (ai) SwitchRow("Continuer appli fermée", "Notification discrète, sans son, avec l'avancement", bgIndex) { on ->
+                    vm.store.setBgIndex(on)
+                    if (on) vm.startIndexing() else vm.stopAllIndexing()
                 }
                 if (ai) Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
                     val total = all.orEmpty().size
@@ -105,7 +110,8 @@ fun SettingsScreen(vm: MainViewModel) {
                         fontSize = 14.sp, color = c.onSurface)
                     if (total > 0) LinearProgressIndicator({ (if (index.running) index.done.toFloat() / index.total.coerceAtLeast(1) else indexed.toFloat() / total).coerceIn(0f, 1f) },
                         Modifier.fillMaxWidth().padding(vertical = 8.dp))
-                    Text("Elle avance quand Pellicule est ouvert, et sinon quand le téléphone charge. Les nouvelles photos sont analysées au fur et à mesure.",
+                    Text(if (bgIndex) "Elle continue quand Pellicule est fermé, à un rythme ménagé (pause si le téléphone chauffe, arrêt si la batterie est faible), avec une notification pour suivre où elle en est. Les nouvelles photos sont analysées au fur et à mesure."
+                        else "Elle avance quand Pellicule est ouvert, et sinon quand le téléphone charge. Les nouvelles photos sont analysées au fur et à mesure.",
                         fontSize = 13.sp, color = c.onSurfaceVariant)
                     Row {
                         TextButton(onClick = { vm.startIndexing() }, enabled = !index.running) { Text("Analyser maintenant") }
@@ -183,7 +189,7 @@ fun SettingsScreen(vm: MainViewModel) {
         text = { Text("Personnes (et leurs noms), lieux et recherche par le contenu seront effacés. Les photos ne sont pas touchées. L'analyse recommencera si elle reste activée.") },
         confirmButton = { TextButton(onClick = {
             confirmClear = false
-            scope.launch { vm.stopIndexing(); vm.app.indexer.clear(); vm.refreshInsights() }
+            scope.launch { vm.stopAllIndexing(); vm.app.indexer.clear(); vm.refreshInsights() }
         }) { Text("Effacer", color = c.error) } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Annuler") } },
     )

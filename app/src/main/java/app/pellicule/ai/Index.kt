@@ -90,6 +90,13 @@ class Indexer(private val context: Context, private val models: Models, private 
         return c
     }
 
+    /** Photos de [all] pas encore analysées (ou modifiées depuis) : lecture rapide de la base, sans rien analyser. */
+    suspend fun pendingCount(all: List<Media>): Int = withContext(Dispatchers.IO) {
+        val known = HashMap<Long, Long>()
+        db.readableDatabase.rawQuery("SELECT id, modified FROM media", null).use { c -> while (c.moveToNext()) known[c.getLong(0)] = c.getLong(1) }
+        all.count { known[it.id] != it.modified }
+    }
+
     /** Analyse ce qui manque parmi [all] (du plus récent au plus ancien). */
     suspend fun run(all: List<Media>, maxItems: Int = Int.MAX_VALUE, onlyCharging: Boolean = false) = withContext(Dispatchers.Default) {
         // Une analyse est déjà en cours (tâche de fond, ou fin de la précédente) : on attend son tour, puis on prend ce qui reste

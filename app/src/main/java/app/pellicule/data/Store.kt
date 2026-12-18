@@ -32,6 +32,11 @@ class Store(context: Context) {
     val ai: StateFlow<Boolean> = _ai.asStateFlow()
     fun setAi(on: Boolean) { sp.edit { putBoolean("ai", on) }; _ai.value = on }
 
+    private val _bgIndex = bool("bg_index", true)
+    /** L'analyse continue quand on quitte l'appli, avec une notification qui montre où elle en est. */
+    val bgIndex: StateFlow<Boolean> = _bgIndex.asStateFlow()
+    fun setBgIndex(on: Boolean) { sp.edit { putBoolean("bg_index", on) }; _bgIndex.value = on }
+
     private val _memories = bool("memories", true)
     /** Souvenirs « Il y a 1 an » en haut de la chronologie. */
     val memories: StateFlow<Boolean> = _memories.asStateFlow()

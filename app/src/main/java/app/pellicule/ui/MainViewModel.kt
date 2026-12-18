@@ -1,5 +1,7 @@
 package app.pellicule.ui
 
+import app.pellicule.work.IndexNowWorker
+
 import android.app.Application
 import android.content.IntentSender
 import android.net.Uri
@@ -297,10 +299,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (!store.ai.value) return
         val all = repo.all.value ?: return
         indexJob?.cancel()
-        indexJob = viewModelScope.launch(Dispatchers.Default) { app.indexer.run(all) }
+        indexJob = viewModelScope.launch(Dispatchers.Default) {
+            // Des photos à analyser et l'option activée : tâche qui continue appli fermée, avec sa notification.
+            // Sinon (ou seulement des compléments rapides), dans l'appli, qui s'arrête quand on la quitte.
+            if (store.bgIndex.value && app.indexer.pendingCount(all) > 0) IndexNowWorker.start(app)
+            else app.indexer.run(all)
+        }
     }
 
+    /** Arrête l'analyse dans l'appli (quand on la quitte) ; la tâche de fond, elle, continue. */
     fun stopIndexing() { indexJob?.cancel() }
+
+    /** Arrête tout (analyse désactivée, ou effacée). */
+    fun stopAllIndexing() { indexJob?.cancel(); IndexNowWorker.stop(app) }
 
     // ---------------------------------------------------------------- Albums à soi
 

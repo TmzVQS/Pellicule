@@ -172,6 +172,18 @@ private fun Root(vm: MainViewModel, access: Access, onAccessChanged: () -> Unit)
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current
     val snackbar = remember { SnackbarHostState() }
+    // Android 13 et plus : la notification d'avancement de l'analyse demande l'accord, demandé une seule
+    // fois, quand l'analyse démarre (refusé : l'analyse continue quand même, sans notification visible)
+    val indexing by vm.app.indexer.state.collectAsState()
+    val bgIndex by vm.store.bgIndex.collectAsState()
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    androidx.compose.runtime.LaunchedEffect(indexing.running, bgIndex) {
+        if (Build.VERSION.SDK_INT >= 33 && indexing.running && bgIndex && !vm.store.askedNotifications &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            vm.store.askedNotifications = true
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val tab by vm.tab.collectAsState()
     val selection by vm.selection.collectAsState()
     val request by vm.request.collectAsState()

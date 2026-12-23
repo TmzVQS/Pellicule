@@ -31,7 +31,7 @@ class PinchTest {
     private fun shell(cmd: String) = instr.uiAutomation.executeShellCommand(cmd).close()
 
     @Before fun open() {
-        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION")) shell("pm grant $pkg android.permission.$p")
+        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS")) shell("pm grant $pkg android.permission.$p")
         // On part de 4 colonnes (réglage lu au démarrage de l'appli, qui tourne dans ce processus)
         (instr.targetContext.applicationContext as PelliculeApp).store.setColumns(4)
         instr.targetContext.startActivity(Intent(instr.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))

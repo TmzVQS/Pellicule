@@ -30,7 +30,7 @@ class ViewerTest {
     private fun shell(cmd: String) = instr.uiAutomation.executeShellCommand(cmd).close()
 
     @Before fun open() {
-        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION")) shell("pm grant $pkg android.permission.$p")
+        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "ACCESS_MEDIA_LOCATION", "POST_NOTIFICATIONS")) shell("pm grant $pkg android.permission.$p")
         (instr.targetContext.applicationContext as PelliculeApp).store.setColumns(4)
         instr.targetContext.startActivity(Intent(instr.targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertTrue(device.wait(Until.hasObject(thumb), 15_000))
@@ -62,7 +62,14 @@ class ViewerTest {
     }
 
     /** Photo affichée (son nom). */
-    private fun shown(): Set<String> = device.findObjects(thumb).mapNotNull { it.contentDescription }.toSet()
+    /** Photo(s) à l'écran ; la page peut se redessiner pendant la lecture : on relit. */
+    private fun shown(): Set<String> {
+        device.waitForIdle()
+        repeat(10) {
+            try { return device.findObjects(thumb).mapNotNull { it.contentDescription }.toSet() } catch (_: StaleObjectException) { Thread.sleep(300) }
+        }
+        return device.findObjects(thumb).mapNotNull { it.contentDescription }.toSet()
+    }
 
     private fun swipe(dx: Int, dy: Int) = device.swipe(w / 2, h / 2, w / 2 + dx, h / 2 + dy, 25)
 

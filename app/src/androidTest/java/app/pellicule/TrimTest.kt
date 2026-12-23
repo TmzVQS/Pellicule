@@ -35,7 +35,7 @@ class TrimTest {
 
     @Test fun framesAreShownAndFollowTheHandles() {
         val ctx = instr.targetContext
-        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO")) instr.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
+        for (p in listOf("READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "POST_NOTIFICATIONS")) instr.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
         ctx.startActivity(Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
         assertTrue(device.wait(Until.hasObject(By.text("Albums")), 15_000))
         device.findObject(By.text("Albums")).click()

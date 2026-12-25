@@ -42,3 +42,5 @@ Les captures d'écran du README montrent des photos de démonstration venant de 
 | Tina turner 21021985 01 350.jpg | Helge Øverås | CC BY-SA 4.0 | [Commons](https://commons.wikimedia.org/wiki/File:Tina_turner_21021985_01_350.jpg) |
 
 La vidéo et la photo animée de démonstration sont tirées de « Burnham-on-Sea, Sandy Beach » (Lewis Clarke) et de « Dülmen, Hausdülmen, Golden Retriever » (Dietmar Rabich), mêmes licences.
+
+Les images des captures « Retouche » et « Couper » sont des fractales générées pour la démonstration.

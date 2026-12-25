@@ -31,7 +31,7 @@ object VideoTrim {
     fun copyName(original: String): String = original.substringBeforeLast('.').ifBlank { "Video" } + "-coupée.mp4"
 
     @OptIn(UnstableApi::class, androidx.media3.common.util.ExperimentalApi::class)
-    suspend fun trim(context: Context, m: Media, startMs: Long, endMs: Long, onProgress: (Float) -> Unit): Uri {
+    suspend fun trim(context: Context, m: Media, startMs: Long, endMs: Long, onProgress: (Float) -> Unit): String {
         require(endMs > startMs) { "Passage vide" }
         val tmp = File(context.cacheDir, "coupe-${m.id}.mp4").apply { delete() }
         try {
@@ -67,7 +67,10 @@ object VideoTrim {
                     cont.invokeOnCancellation { handler.post { handler.removeCallbacks(poll); transformer.cancel() } }
                 }
             }
-            return withContext(Dispatchers.IO) { publish(context, m, tmp) }.also { keepDate(context, it, m) }
+            val to = MediaOps.target(m.relativePath, video = true, fallback = Environment.DIRECTORY_MOVIES + "/")
+            val copy = withContext(Dispatchers.IO) { publish(context, m, tmp, to) }
+            keepDate(context, copy, m)
+            return to.folder
         } finally {
             tmp.delete()
         }
@@ -93,16 +96,16 @@ object VideoTrim {
     }
 
     /** La copie rejoint la galerie, dans le même dossier que l'original, avec sa date de prise de vue. */
-    private fun publish(context: Context, original: Media, file: File): Uri {
+    private fun publish(context: Context, original: Media, file: File, to: MediaOps.Target): Uri {
         val cr = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, copyName(original.name))
             put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, original.relativePath.ifBlank { Environment.DIRECTORY_MOVIES + "/" })
+            put(MediaStore.MediaColumns.RELATIVE_PATH, to.path)
             put(MediaStore.MediaColumns.DATE_TAKEN, original.date)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
-        val dst = cr.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        val dst = cr.insert(to.collection, values)
             ?: throw IOException("Enregistrement impossible")
         try {
             cr.openOutputStream(dst)!!.use { out -> file.inputStream().use { it.copyTo(out, 1 shl 20) } }

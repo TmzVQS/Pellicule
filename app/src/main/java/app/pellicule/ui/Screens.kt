@@ -245,7 +245,11 @@ fun PhotosScreen(vm: MainViewModel, onMove: (List<Media>, Boolean) -> Unit, onLo
     GallerySelection(vm, all, onMove, onLock) { pad ->
         when {
             all0 == null -> Column { ScreenTitle("Photos") { settings() }; LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) }
-            all.isEmpty() -> Column { ScreenTitle("Photos") { settings() }; EmptyState(Icons.Rounded.PhotoLibrary, "Aucune photo pour l'instant", "Les photos et vidéos du téléphone apparaîtront ici.") }
+            all.isEmpty() -> Column {
+                ScreenTitle("Photos") { settings() }
+                if (all0.isNullOrEmpty()) EmptyState(Icons.Rounded.PhotoLibrary, "Aucune photo pour l'instant", "Les photos et vidéos du téléphone apparaîtront ici.")
+                else EmptyState(Icons.Rounded.VisibilityOff, "Tous tes dossiers sont masqués", "Tes photos sont toujours là : onglet Albums, touche ••• sur un dossier pour le montrer ici.")
+            }
             else -> {
                 MediaGrid(all, selection, columns, onColumns = vm.store::setColumns, onOpen = { vm.open(all, it) },
                     onToggle = vm::toggle, onSelect = vm::select, state = state, bottomPadding = pad,
@@ -530,7 +534,9 @@ fun TrashScreen(vm: MainViewModel) {
     val c = MaterialTheme.colorScheme
     val trash by vm.repo.trash.collectAsState()
     val selection by vm.selection.collectAsState()
+    val context = LocalContext.current
     var confirm by remember { mutableStateOf(false) }
+    var forever by remember { mutableStateOf<List<Media>?>(null) }
     val state = remember { vm.gridState(Screen.Trash) }
     val leave = rememberLeave(vm)
     LaunchedEffect(Unit) { vm.refreshTrash() }
@@ -538,7 +544,10 @@ fun TrashScreen(vm: MainViewModel) {
     SelectionFrame(selection.size, vm::clearSelection, actions = {
         val chosen = items.orEmpty().filter { it.id in selection }
         listOf(BarAction(Icons.Rounded.Restore, "Restaurer") { vm.restore(chosen) },
-            BarAction(Icons.Rounded.DeleteForever, "Supprimer définitivement", c.error) { vm.deleteForever(chosen) })
+            BarAction(Icons.Rounded.DeleteForever, "Supprimer définitivement", c.error) {
+                // Avec « Gestion des médias », Android ne demande plus rien : c'est à nous de le faire
+                if (app.pellicule.data.MediaOps.canManageMedia(context)) forever = chosen else vm.deleteForever(chosen)
+            })
     }, bar = {
         TopAppBar(navigationIcon = { BackButton(leave) }, title = { Text("Corbeille") },
             actions = { if (!items.isNullOrEmpty()) TextButton(onClick = { confirm = true }) { Text("Vider") } })
@@ -552,6 +561,15 @@ fun TrashScreen(vm: MainViewModel) {
                         textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 12.dp))
                 })
         }
+    }
+    forever?.let { list ->
+        Alert(
+            onDismissRequest = { forever = null },
+            title = { Text("Supprimer définitivement ?") },
+            text = { Text(if (list.size > 1) "Ces ${list.size} éléments seront supprimés pour de bon." else "Cet élément sera supprimé pour de bon.") },
+            confirmButton = { TextButton(onClick = { forever = null; vm.deleteForever(list) }) { Text("Supprimer") } },
+            dismissButton = { TextButton(onClick = { forever = null }) { Text("Annuler") } }, danger = true,
+        )
     }
     if (confirm) Alert(
         onDismissRequest = { confirm = false },

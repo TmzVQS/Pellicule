@@ -197,7 +197,7 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                 }
             }
             saving = false
-            result.onSuccess { vm.say("Copie modifiée enregistrée dans « ${media.bucket} »"); vm.repo.scheduleReload(0); leave() }
+            result.onSuccess { folder -> vm.say("Copie modifiée enregistrée dans « $folder »"); vm.repo.scheduleReload(0); leave() }
                 .onFailure { vm.say(it.message ?: "Enregistrement impossible") }
         }
     }

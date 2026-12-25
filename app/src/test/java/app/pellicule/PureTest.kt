@@ -356,4 +356,15 @@ class PureTest {
             app.pellicule.update.Updater.changelog(json, "2.0.5"))
         org.junit.Assert.assertEquals("", app.pellicule.update.Updater.changelog(json, "2.0.10"))
     }
+
+    @org.junit.Test fun newFilesGoWhereAndroidAcceptsThem() {
+        fun f(p: String, video: Boolean = false) = app.pellicule.data.writableFolder(p, video, "Pictures/Pellicule/")
+        assertEquals("DCIM/Camera/", f("DCIM/Camera/"))
+        assertEquals("Download/", f("Download/"))
+        assertEquals("Movies/Vacances/", f("Movies/Vacances", video = true))
+        assertEquals("Pictures/Vacances/", f("Movies/Vacances/"))
+        assertEquals("Pictures/WhatsApp Images/", f("Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Images/"))
+        assertEquals("Pictures/Pellicule/", f("/"))
+        assertEquals("Pictures/Pellicule/", f(""))
+    }
 }

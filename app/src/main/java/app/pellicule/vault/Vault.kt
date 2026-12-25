@@ -255,7 +255,12 @@ class Vault(private val context: Context) {
         val out = File(dataDir, id)
         try {
             var written = 0L
-            open().use { input -> out.outputStream().buffered().use { VaultCrypto.encrypt(input, it, k, onBytes = { n -> written += n }) } }
+            open().use { input -> java.io.FileOutputStream(out).use { file ->
+                val o = file.buffered()
+                VaultCrypto.encrypt(input, o, k, onBytes = { n -> written += n })
+                // Vraiment sur le disque avant que l'original soit supprimé
+                o.flush(); file.fd.sync()
+            } }
             thumbSource()?.let { bmp ->
                 val bytes = ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 82, it) }.toByteArray()
                 File(thumbDir, id).writeBytes(VaultCrypto.encryptBytes(bytes, k))
@@ -297,16 +302,15 @@ class Vault(private val context: Context) {
             val k = requireKey()
             val cr = context.contentResolver
             for (item in selected) {
+                val to = app.pellicule.data.MediaOps.target(item.originalPath, item.isVideo)
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, item.name)
                     put(android.provider.MediaStore.MediaColumns.MIME_TYPE, item.mime)
-                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, item.originalPath.ifBlank { "Pictures/Pellicule/" })
+                    put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, to.path)
                     put(android.provider.MediaStore.MediaColumns.DATE_TAKEN, item.date)
                     put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                val collection = if (item.isVideo) android.provider.MediaStore.Video.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                else android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val dst = cr.insert(collection, values) ?: throw IOException("${item.name} : impossible de le remettre")
+                val dst = cr.insert(to.collection, values) ?: throw IOException("${item.name} : impossible de le remettre")
                 try {
                     cr.openOutputStream(dst)!!.use { o -> File(dataDir, item.id).inputStream().buffered().use { VaultCrypto.decrypt(it, o, k) } }
                     cr.update(dst, android.content.ContentValues().apply { put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -359,7 +363,7 @@ class Vault(private val context: Context) {
                 .put("mime", it.mime).put("date", it.date)) }
         }
         val tmp = File(dir, "index.tmp")
-        tmp.writeBytes(VaultCrypto.seal(json.toString().toByteArray(), requireKey()))
+        java.io.FileOutputStream(tmp).use { it.write(VaultCrypto.seal(json.toString().toByteArray(), requireKey())); it.fd.sync() }
         if (!tmp.renameTo(indexFile)) { indexFile.delete(); tmp.renameTo(indexFile) }
     }
 

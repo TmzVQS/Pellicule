@@ -8,6 +8,7 @@ import android.net.Uri
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -96,6 +97,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun push(s: Screen) {
         // Deux touchers rapprochés pendant l'animation : un seul écran ouvert
         if (s is Screen.Viewer && current is Screen.Viewer || s !is Screen.Viewer && s == current) return
+        if (s is Screen.CleanList) cleanTouched.clear()
         clearSelection(); stack.add(s)
     }
 
@@ -372,6 +374,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _clean = MutableStateFlow<CleanReport?>(null)
     val clean: StateFlow<CleanReport?> = _clean.asStateFlow()
     private var cleanJob: Job? = null
+
+    /** Coché ou décoché à la main dans « Nettoyer » : gardé quand on regarde une photo en grand, oublié en ressortant. */
+    val cleanTouched = mutableStateMapOf<Long, Boolean>()
 
     fun scanClean() {
         cleanJob?.cancel()

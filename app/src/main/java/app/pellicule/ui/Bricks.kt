@@ -103,9 +103,9 @@ internal val LocalActions = compositionLocalOf { Actions.NONE }
 
 // ---------------------------------------------------------------------- barres
 
-/** Barre du haut : retour à gauche, titre centré, actions à droite. [clear] : posée sur une photo. */
+/** Barre du haut : retour à gauche, titre centré, actions à droite. [centered] : au milieu quoi qu'il arrive (le titre rapetisse). */
 @Composable
-fun TopAppBar(title: @Composable () -> Unit, modifier: Modifier = Modifier, navigationIcon: @Composable () -> Unit = {}, actions: @Composable RowScope.() -> Unit = {}) {
+fun TopAppBar(title: @Composable () -> Unit, modifier: Modifier = Modifier, navigationIcon: @Composable () -> Unit = {}, centered: Boolean = false, actions: @Composable RowScope.() -> Unit = {}) {
     CompositionLocalProvider(LocalInBar provides true, LocalTextStyle provides LocalTextStyle.current.copy(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)) {
         Layout(modifier = modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp), content = {
             Row { navigationIcon() }
@@ -115,7 +115,7 @@ fun TopAppBar(title: @Composable () -> Unit, modifier: Modifier = Modifier, navi
             val w = cons.maxWidth; val gap = 8.dp.roundToPx()
             val side = Constraints(maxWidth = w)
             val l = m[0].measure(side); val r = m[2].measure(side)
-            val t = m[1].measure(Constraints(maxWidth = (w - l.width - r.width - 2 * gap).coerceAtLeast(0)))
+            val t = m[1].measure(Constraints(maxWidth = (w - (if (centered) 2 * maxOf(l.width, r.width) else l.width + r.width) - 2 * gap).coerceAtLeast(0)))
             val h = maxOf(44.dp.roundToPx(), l.height, r.height, t.height)
             // Centré dans l'écran, décalé seulement s'il toucherait un bouton
             val x = ((w - t.width) / 2).coerceIn(l.width + gap, maxOf(l.width + gap, w - r.width - gap - t.width))

@@ -145,9 +145,10 @@ fun CleanListScreen(vm: MainViewModel, kind: CleanKind) {
     val groups = r?.groups(kind)
     val items = r?.list(kind).orEmpty()
     // Semblables et copies : on propose déjà celles en trop ; le reste, c'est à toi de choisir
-    var chosen by remember(kind, r) { mutableStateOf(if (groups != null) items.map { it.id }.toSet() else emptySet()) }
+    val extra = if (groups != null) items.mapTo(HashSet()) { it.id } else emptySet<Long>()
+    val chosen = (extra + vm.cleanTouched.keys).filterTo(HashSet()) { vm.cleanTouched[it] ?: (it in extra) }
     val picked = items.filter { it.id in chosen } + (groups?.map { it.keep }?.filter { it.id in chosen } ?: emptyList())
-    fun toggle(m: Media) { chosen = if (m.id in chosen) chosen - m.id else chosen + m.id }
+    fun toggle(m: Media) { vm.cleanTouched[m.id] = m.id !in chosen }
 
     Column(Modifier.fillMaxSize()) {
         TopAppBar(
@@ -155,8 +156,9 @@ fun CleanListScreen(vm: MainViewModel, kind: CleanKind) {
             title = { Text(kind.title) },
             actions = {
                 if (groups == null && items.isNotEmpty()) TextButton(onClick = {
-                    chosen = if (chosen.size == items.size) emptySet() else items.map { it.id }.toSet()
-                }) { Text(if (chosen.size == items.size) "Aucune" else "Tout cocher") }
+                    val on = picked.size != items.size
+                    items.forEach { vm.cleanTouched[it.id] = on }
+                }) { Text(if (picked.size == items.size) "Aucune" else "Tout cocher") }
             },
         )
         Text(kind.hint + if (groups != null) " Touche une photo pour changer ton choix, appui long pour la voir en grand." else " Appui long pour voir en grand.",

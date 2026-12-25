@@ -49,6 +49,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -198,14 +200,20 @@ fun Messages(state: SnackbarHostState, modifier: Modifier = Modifier) {
     }
 }
 
-/** Barre du haut des écrans de retouche : la croix, le titre s'il a la place, et le bouton qui enregistre. */
+/** Barre du haut des écrans de retouche : la croix (et [actions]), le titre au milieu s'il a la place, et le bouton qui enregistre. */
 @Composable
 fun WorkBar(title: String, onClose: () -> Unit, canSave: Boolean, onSave: () -> Unit, actions: @Composable () -> Unit = {}) {
     val conf = androidx.compose.ui.platform.LocalConfiguration.current
     val roomy = conf.screenWidthDp / conf.fontScale >= 380
-    TopAppBar(navigationIcon = { IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Fermer") } }, title = { if (roomy) OneLine(title) }, actions = {
-        actions()
-        TextButton(onClick = onSave, enabled = canSave) { Text("Enregistrer une copie") }
+    TopAppBar(centered = true, navigationIcon = {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { IconButton(onClick = onClose) { Icon(Icons.Rounded.Close, "Fermer") }; actions() }
+    }, title = {
+        if (roomy) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            OneLine(title)
+            OneLine("L'original est gardé", TextStyle(fontWeight = FontWeight.Normal, color = MaterialTheme.colorScheme.onSurfaceVariant), max = 12.sp)
+        }
+    }, actions = {
+        TextButton(onClick = onSave, modifier = Modifier.semantics { contentDescription = "Enregistrer une copie" }, enabled = canSave) { Text("Enregistrer") }
     })
 }
 

@@ -46,7 +46,7 @@ class TrimTest {
         device.findObjects(video).last().click()
         assertNotNull("Pas de bouton Couper", device.wait(Until.findObject(By.text("Couper")), 5_000))
         device.findObject(By.text("Couper")).click()
-        assertTrue(device.wait(Until.hasObject(By.text("Couper la vidéo")), 5_000))
+        assertTrue(device.wait(Until.hasObject(By.desc("Enregistrer une copie")), 5_000))
         assertNotNull("L'image du début n'apparaît pas", device.wait(Until.findObject(By.descStartsWith("Image à")), 5_000))
         val atStart = blackCenter()
         assertTrue("Image du début noire (${(atStart * 100).toInt()} %)", atStart < 0.6f)

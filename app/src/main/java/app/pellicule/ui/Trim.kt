@@ -33,7 +33,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -51,10 +56,17 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+/** Poignée de la bande d'images : 20 dp de large, la barre blanche au milieu. */
+@Composable
+private fun TrimHandle() = Box(Modifier.size(20.dp, 60.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(8.dp, 60.dp).shadow(3.dp, RoundedCornerShape(4.dp)).background(Color.White, RoundedCornerShape(4.dp)))
+}
+
 /**
  * Couper une vidéo : une bande d'images de toute la vidéo, deux poignées pour le début et la fin, et en
  * grand l'image à l'endroit de la poignée qu'on déplace. Puis on enregistre une copie.
  */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun TrimScreen(vm: MainViewModel, m: Media) {
     val context = LocalContext.current
@@ -117,7 +129,7 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
                 progress = 0f
                 job = scope.launch {
                     runCatching { VideoTrim.trim(context, m, range.start.toLong(), range.endInclusive.toLong()) { progress = it } }
-                        .onSuccess { vm.say("Copie coupée enregistrée dans « ${m.bucket} »"); vm.repo.scheduleReload(0); quit() }
+                        .onSuccess { folder -> vm.say("Copie coupée enregistrée dans « $folder »"); vm.repo.scheduleReload(0); quit() }
                         .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) vm.say(e.message ?: "Découpe impossible") }
                     progress = -1f; job = null
                 }
@@ -143,15 +155,29 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
                 Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp))) {
                     strip.forEach { f -> Image(f.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).height(52.dp)) }
                 }
-                RangeSlider(range, { r ->
+                val state = remember(total) { androidx.compose.material3.RangeSliderState(0f, total, trackRange = 0f..total) }
+                androidx.compose.runtime.SideEffect { state.endValue = range.endInclusive; state.startValue = range.start; state.endValue = range.endInclusive }
+                RangeSlider(state, { r ->
                     if (r.start != range.start) { shownAt = r.start; shownIsEnd = false }
                     else if (r.endInclusive != range.endInclusive) { shownAt = r.endInclusive; shownIsEnd = true }
                     range = r
-                }, valueRange = 0f..total,
-                    // Barre transparente : on voit les images ; le passage gardé est éclairci, le reste assombri
-                    colors = androidx.compose.material3.SliderDefaults.colors(
-                        thumbColor = Color.White, activeTrackColor = Color(0x40FFFFFF), inactiveTrackColor = Color(0xB0000000),
-                    ),
+                },
+                    startThumb = { TrimHandle() }, endThumb = { TrimHandle() },
+                    // Sur les images : ce qui est écarté est assombri sur toute la hauteur, le passage gardé est encadré
+                    track = {
+                        Box(Modifier.fillMaxWidth().height(52.dp).drawBehind {
+                            val a = size.width * range.start / total; val b = size.width * range.endInclusive / total
+                            val shade = Color(0xB3000000); val line = 2.5.dp.toPx()
+                            val r = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx()); val none = androidx.compose.ui.geometry.CornerRadius.Zero
+                            fun side(from: Float, to: Float, left: Boolean) = drawPath(androidx.compose.ui.graphics.Path().apply {
+                                addRoundRect(androidx.compose.ui.geometry.RoundRect(androidx.compose.ui.geometry.Rect(from, 0f, to, size.height),
+                                    topLeft = if (left) r else none, bottomLeft = if (left) r else none, topRight = if (left) none else r, bottomRight = if (left) none else r))
+                            }, shade)
+                            if (a > 0f) side(0f, a, true)
+                            if (b < size.width) side(b, size.width, false)
+                            drawRect(Color.White, Offset(a, 0f), Size(b - a, line)); drawRect(Color.White, Offset(a, size.height - line), Size(b - a, line))
+                        })
+                    },
                     // Les poignées sont au bord de l'écran : sans ça, les tirer déclencherait le geste « Retour » d'Android
                     modifier = Modifier.fillMaxWidth().systemGestureExclusion())
             }

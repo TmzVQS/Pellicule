@@ -257,3 +257,14 @@ object Ocr {
         return sb.toString().trim() to (if (n == 0) 0f else sum / n)
     }
 }
+
+/**
+ * Dossier où Android accepte une nouvelle photo ou vidéo : le même s'il est permis, sinon « Pictures/<son nom> »
+ * (dossier d'une autre appli), ou [fallback] s'il n'y en a pas.
+ */
+fun writableFolder(relativePath: String, video: Boolean, fallback: String): String {
+    val path = relativePath.trim('/')
+    if (path.isBlank()) return fallback
+    val allowed = listOf("DCIM", "Pictures", "Download") + if (video) listOf("Movies") else emptyList()
+    return if (allowed.any { it.equals(path.substringBefore('/'), true) }) "$path/" else "Pictures/${path.substringAfterLast('/')}/"
+}

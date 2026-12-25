@@ -31,6 +31,20 @@ data class Details(
  */
 object MediaOps {
 
+    /** Où enregistrer un nouveau fichier : la collection d'Android et le dossier. */
+    class Target(val collection: Uri, val path: String) { val folder: String get() = path.trimEnd('/').substringAfterLast('/') }
+
+    /**
+     * Android n'accepte une nouvelle photo que dans certains dossiers. Téléchargements : par sa propre collection ;
+     * dossier d'une appli de messagerie, par exemple : « Pictures/<même nom> » (sinon l'enregistrement échouait).
+     */
+    fun target(relativePath: String, video: Boolean, fallback: String = "Pictures/Pellicule/"): Target {
+        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
+        val media = if (video) MediaStore.Video.Media.getContentUri(volume) else MediaStore.Images.Media.getContentUri(volume)
+        val path = writableFolder(relativePath, video, fallback)
+        return Target(if (path.startsWith("Download/", true)) MediaStore.Downloads.getContentUri(volume) else media, path)
+    }
+
     fun canManageMedia(context: Context): Boolean = Build.VERSION.SDK_INT >= 31 && MediaStore.canManageMedia(context)
 
     fun trashRequest(context: Context, uris: List<Uri>, trash: Boolean = true): IntentSender =
@@ -57,18 +71,16 @@ object MediaOps {
 
     /** Copie dans un autre dossier (nouveaux fichiers). */
     suspend fun copy(context: Context, items: List<Media>, relativePath: String): Int = withContext(Dispatchers.IO) {
-        val rel = relativePath.trim('/') + "/"
         items.count { m ->
             runCatching {
+                val to = target(relativePath, m.isVideo)
                 val values = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, m.name)
                     put(MediaStore.MediaColumns.MIME_TYPE, m.mime)
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, to.path)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-                val collection = if (m.isVideo) MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                else MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-                val dst = context.contentResolver.insert(collection, values) ?: return@runCatching false
+                val dst = context.contentResolver.insert(to.collection, values) ?: return@runCatching false
                 try {
                     context.contentResolver.openInputStream(m.uri)!!.use { i -> context.contentResolver.openOutputStream(dst)!!.use { o -> i.copyTo(o, 256 * 1024) } }
                     context.contentResolver.update(dst, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
@@ -82,21 +94,21 @@ object MediaOps {
 
     /**
      * Enregistre une photo retouchée comme nouvelle photo, à côté de l'originale (« nom-modifié.jpg »),
-     * en gardant sa date de prise de vue et sa position.
+     * en gardant sa date de prise de vue et sa position. Renvoie le nom du dossier où elle est.
      */
-    suspend fun saveEdited(context: Context, original: Media, bitmap: Bitmap): Uri = withContext(Dispatchers.IO) {
+    suspend fun saveEdited(context: Context, original: Media, bitmap: Bitmap): String = withContext(Dispatchers.IO) {
         // « PXL_…MP.jpg » : la copie n'est plus une photo animée
         val base = original.name.substringBeforeLast('.').removeSuffix(".MP").removeSuffix(".MP~2").ifBlank { "Photo" }
-        val rel = original.relativePath.ifBlank { Environment.DIRECTORY_PICTURES + "/" }
+        val to = target(original.relativePath, video = false, fallback = Environment.DIRECTORY_PICTURES + "/")
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, "$base-modifié.jpg")
             put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, rel)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, to.path)
             put(MediaStore.MediaColumns.DATE_TAKEN, original.date)
             put(MediaStore.MediaColumns.IS_PENDING, 1)
         }
         val cr = context.contentResolver
-        val dst = cr.insert(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)
+        val dst = cr.insert(to.collection, values)
             ?: throw IOException("Enregistrement impossible")
         try {
             cr.openOutputStream(dst)!!.use { bitmap.compress(Bitmap.CompressFormat.JPEG, 95, it) }
@@ -122,7 +134,7 @@ object MediaOps {
                 }
             }
             cr.update(dst, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-            dst
+            to.folder
         } catch (e: Exception) {
             cr.delete(dst, null, null); throw IOException("Enregistrement impossible : ${e.message}")
         }

@@ -6,7 +6,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,6 +25,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -38,30 +49,21 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Unarchive
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -135,21 +137,34 @@ private fun VaultIntro(vm: MainViewModel, vault: Vault) {
     val c = MaterialTheme.colorScheme
     var creating by remember { mutableStateOf(false) }
     if (creating) { PinSetup(vault) { creating = false }; return }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(28.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(88.dp).clip(CircleShape).background(c.primaryContainer), contentAlignment = Alignment.Center) {
-            Icon(Icons.Rounded.Shield, null, tint = c.onPrimaryContainer, modifier = Modifier.size(44.dp))
+    val leave = rememberLeave(vm)
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(navigationIcon = { BackButton(leave) }, title = {})
+        Column(Modifier.weight(1f).align(Alignment.CenterHorizontally).widthIn(max = 560.dp).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(12.dp))
+            IconBadge(Icons.Rounded.Shield, Tint.teal(), 84.dp)
+            Spacer(Modifier.height(20.dp))
+            Text("Dossier verrouillé", fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(22.dp))
+            MenuCard {
+                listOf(
+                    Triple(Icons.Rounded.Lock, Tint.blue(), "Tes photos et vidéos privées, chiffrées (AES-256), protégées par un code et ton empreinte."),
+                    Triple(Icons.Rounded.VisibilityOff, Tint.violet(), "Elles disparaissent de la chronologie, des albums, des autres applis et des sauvegardes."),
+                    Triple(Icons.Rounded.Warning, Tint.orange(), "Attention : sans le code, impossible de les récupérer. Et désinstaller Pellicule efface le dossier."),
+                ).forEach { (icon, tint, text) ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        IconBadge(icon, tint)
+                        Spacer(Modifier.width(14.dp))
+                        Text(text, fontSize = 15.sp, lineHeight = 21.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
         }
-        Spacer(Modifier.height(20.dp))
-        Text("Dossier verrouillé", fontSize = 26.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface)
-        Spacer(Modifier.height(12.dp))
-        listOf(
-            "Tes photos et vidéos privées, chiffrées (AES-256), protégées par un code et ton empreinte.",
-            "Elles disparaissent de la chronologie, des albums, des autres applis et des sauvegardes.",
-            "Attention : sans le code, impossible de les récupérer. Et désinstaller Pellicule efface le dossier.",
-        ).forEach { Text("• $it", fontSize = 15.sp, color = c.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp)) }
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = { creating = true }) { Text("Créer le dossier verrouillé") }
-        TextButton(onClick = { vm.back() }) { Text("Plus tard") }
+        Column(Modifier.align(Alignment.CenterHorizontally).widthIn(max = 560.dp).navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(onClick = { creating = true }, modifier = Modifier.fillMaxWidth()) { Text("Créer le dossier verrouillé") }
+            TextButton(onClick = leave) { Text("Plus tard") }
+        }
     }
 }
 
@@ -194,6 +209,7 @@ private fun VaultLocked(vm: MainViewModel, vault: Vault) {
     LaunchedEffect(Unit) { if (vault.biometricEnabled && canUseBiometric(context)) bio() }
     LaunchedEffect(wait) { if (wait > 0) { delay(1000); wait = vault.waitMs() } }
     PinPad(
+        onCancel = rememberLeave(vm),
         title = "Code du dossier verrouillé",
         error = if (wait > 0) "Trop d'essais. Réessaie dans ${(wait + 999) / 1000} s." else error,
         busy = busy || wait > 0, minLength = 4,
@@ -206,11 +222,10 @@ private fun VaultLocked(vm: MainViewModel, vault: Vault) {
             }
         },
         extra = {
-            if (vault.biometricEnabled && canUseBiometric(context)) IconButton(onClick = { bio() }) { Icon(Icons.Rounded.Fingerprint, "Empreinte", Modifier.size(32.dp)) }
+            if (vault.biometricEnabled && canUseBiometric(context)) IconButton(onClick = { bio() }) { Icon(Icons.Rounded.Fingerprint, "Empreinte", tint = MaterialTheme.colorScheme.primary) }
         },
         footer = {
             TextButton(onClick = { forgot = true }) { Text("Code oublié ?") }
-            TextButton(onClick = { vm.back() }) { Text("Retour") }
         },
     )
     if (forgot) {
@@ -221,11 +236,13 @@ private fun VaultLocked(vm: MainViewModel, vault: Vault) {
             text = {
                 Column {
                     Text("Sans le code, personne ne peut déchiffrer le dossier : c'est ce qui le protège. Tu peux seulement le supprimer avec tout son contenu, puis en créer un nouveau.\n\nTape SUPPRIMER pour confirmer.")
-                    OutlinedTextField(confirm, { confirm = it }, singleLine = true, modifier = Modifier.padding(top = 8.dp))
+                    OutlinedTextField(confirm, { confirm = it }, modifier = Modifier.padding(top = 14.dp))
                 }
             },
-            confirmButton = { TextButton(onClick = { forgot = false; vault.destroy() }, enabled = confirm.trim().equals("SUPPRIMER", ignoreCase = true)) { Text("Supprimer le dossier", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { forgot = false }) { Text("Annuler") } },
+            confirmButton = {
+                val ready = confirm.trim().equals("SUPPRIMER", ignoreCase = true)
+                DangerButton("Supprimer le dossier", Icons.Rounded.Delete, Modifier.fillMaxWidth().alpha(if (ready) 1f else .4f), enabled = ready) { forgot = false; vault.destroy() }
+            },
         )
     }
 }
@@ -244,43 +261,46 @@ private fun PinPad(
 ) {
     val c = MaterialTheme.colorScheme
     var pin by remember(title) { mutableStateOf("") }
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-        Icon(Icons.Rounded.Lock, null, tint = c.primary, modifier = Modifier.size(36.dp))
-        Spacer(Modifier.height(12.dp))
-        Text(title, fontSize = 18.sp, color = c.onSurface, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.height(16.dp)) {
-            repeat(pin.length.coerceAtLeast(4)) { i -> Box(Modifier.size(14.dp).clip(CircleShape).background(if (i < pin.length) c.primary else c.surfaceContainerHighest)) }
-        }
-        Spacer(Modifier.height(10.dp))
-        Box(Modifier.height(22.dp)) { if (busy && error == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else if (error != null) Text(error, color = c.error, fontSize = 14.sp) }
-        Spacer(Modifier.height(14.dp))
-        val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓")
-        keys.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp), modifier = Modifier.padding(vertical = 8.dp)) {
-                row.forEach { k ->
-                    val enabled = !busy && when (k) { "⌫" -> pin.isNotEmpty(); "✓" -> pin.length >= minLength; else -> pin.length < 12 }
-                    Box(Modifier.size(72.dp).clip(CircleShape).background(if (k == "✓" && enabled) c.primary else c.surfaceContainerHigh)
-                        .clickable(enabled = enabled) {
-                            when (k) { "⌫" -> pin = pin.dropLast(1); "✓" -> { onSubmit(pin); pin = "" }; else -> pin += k }
-                        }, contentAlignment = Alignment.Center) {
-                        when (k) {
-                            "⌫" -> Icon(Icons.AutoMirrored.Rounded.Backspace, "Effacer", tint = if (enabled) c.onSurface else c.outline)
-                            "✓" -> Icon(Icons.Rounded.CheckCircle, "Valider", tint = if (enabled) c.onPrimary else c.outline)
-                            else -> Text(k, fontSize = 26.sp, color = if (enabled) c.onSurface else c.outline)
+    Column(Modifier.fillMaxSize()) {
+        TopAppBar(navigationIcon = { if (onCancel != null) BackButton(onCancel) }, title = {})
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = maxHeight).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Rounded.Lock, null, tint = c.primary, modifier = Modifier.size(34.dp))
+                Spacer(Modifier.height(12.dp))
+                Text(title, fontSize = 22.sp, lineHeight = 27.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                Spacer(Modifier.height(20.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.height(16.dp).semantics { contentDescription = "${pin.length} chiffres tapés" }) {
+                    repeat(pin.length.coerceAtLeast(4)) { i -> Box(Modifier.size(14.dp).clip(CircleShape).then(if (i < pin.length) Modifier.background(c.primary) else Modifier.border(1.7.dp, c.outline, CircleShape))) }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.heightIn(min = 24.dp), contentAlignment = Alignment.Center) { if (busy && error == null) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp) else if (error != null) Text(error, color = c.error, fontSize = 15.sp, lineHeight = 20.sp, textAlign = TextAlign.Center) }
+                Spacer(Modifier.height(12.dp))
+                val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "⌫", "0", "✓")
+                keys.chunked(3).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(vertical = 7.dp)) {
+                        row.forEach { k ->
+                            val enabled = !busy && when (k) { "⌫" -> pin.isNotEmpty(); "✓" -> pin.length >= minLength; else -> pin.length < 12 }
+                            val src = remember { MutableInteractionSource() }
+                            Box(Modifier.size(76.dp).press(src).clip(CircleShape).background(when { k == "✓" && enabled -> c.primary; k == "✓" || k == "⌫" -> Color.Transparent; else -> c.surfaceContainerLowest })
+                                .clickable(src, LocalIndication.current, enabled, role = Role.Button) {
+                                    when (k) { "⌫" -> pin = pin.dropLast(1); "✓" -> { onSubmit(pin); pin = "" }; else -> pin += k }
+                                }, contentAlignment = Alignment.Center) {
+                                when (k) {
+                                    "⌫" -> Icon(Icons.AutoMirrored.Rounded.Backspace, "Effacer", tint = if (enabled) c.onSurface else c.outline)
+                                    "✓" -> Icon(Icons.Rounded.Check, "Valider", Modifier.size(32.dp), tint = if (enabled) c.onPrimary else c.outline)
+                                    else -> Text(k, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium, color = if (enabled) c.onSurface else c.outline)
+                                }
+                            }
                         }
                     }
                 }
+                Spacer(Modifier.height(12.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) { extra(); footer() }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        extra()
-        footer()
-        if (onCancel != null) TextButton(onClick = onCancel) { Text("Annuler") }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>) {
     val c = MaterialTheme.colorScheme
@@ -288,7 +308,7 @@ private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>
     val activity = context as? FragmentActivity
     val scope = rememberCoroutineScope()
     var selected by remember { mutableStateOf(setOf<String>()) }
-    var menu by remember { mutableStateOf(false) }
+    val leave = rememberLeave(vm)
     var busy by remember { mutableStateOf<String?>(null) }
     var viewer by remember { mutableStateOf<Int?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -297,53 +317,42 @@ private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>
     val chosen = items.filter { it.id in selected }
     val images = items.filter { !it.isVideo }
     BackHandler(selected.isNotEmpty()) { selected = emptySet() }
-    viewer?.let { start -> VaultImageViewer(vm, vault, images, start) { viewer = null }; return }
+    viewer?.let { start -> PelliculeTheme(true) { VaultImageViewer(vm, vault, images, start) { viewer = null } }; return }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            if (selected.isNotEmpty()) TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = c.secondaryContainer),
-                navigationIcon = { IconButton(onClick = { selected = emptySet() }) { Icon(Icons.Rounded.Close, "Annuler la sélection") } },
-                title = { Text("${selected.size}") },
-                actions = {
-                    IconButton(onClick = {
-                        scope.launch {
-                            busy = "Retour dans la galerie…"
-                            val out = runCatching { vault.export(chosen) }
-                            busy = null
-                            out.onSuccess { vm.say(if (it > 1) "$it éléments remis dans la galerie" else "$it élément remis dans la galerie"); vm.repo.scheduleReload(0) }
-                                .onFailure { vm.say(it.message ?: "Erreur") }
-                            selected = emptySet()
-                        }
-                    }) { Icon(Icons.Rounded.Unarchive, "Remettre dans la galerie") }
-                    IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Rounded.Delete, "Supprimer") }
-                },
-            ) else Row(Modifier.fillMaxWidth().statusBarsPadding().padding(start = 4.dp, end = 8.dp, top = 8.dp, bottom = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") }
-                Text("Dossier verrouillé", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = c.onSurface, modifier = Modifier.weight(1f))
-                IconButton(onClick = { vault.lockNow() }) { Icon(Icons.Rounded.LockOpen, "Verrouiller") }
-                Box {
-                    IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert, "Plus") }
-                    DropdownMenu(menu, { menu = false }) {
-                        DropdownMenuItem({ Text("Changer le code") }, { menu = false; changingPin = true })
-                        if (canUseBiometric(context)) DropdownMenuItem({ Text(if (bioOn) "Désactiver l'empreinte" else "Ouvrir avec l'empreinte") }, {
-                            menu = false
-                            if (bioOn) { vault.disableBiometric(); bioOn = false }
-                            else {
-                                val cipher = vault.bioEncryptCipher()
-                                if (cipher != null && activity != null) askBiometric(activity, "Activer l'empreinte", cipher) { ok ->
-                                    bioOn = vault.enableBiometric(ok)
-                                    vm.say(if (bioOn) "Empreinte activée" else "Activation impossible")
-                                }
-                            }
-                        })
-                    }
+        SelectionFrame(selected.size, { selected = emptySet() }, actions = {
+            listOf(BarAction(Icons.Rounded.Unarchive, "Remettre dans la galerie") {
+                scope.launch {
+                    busy = "Retour dans la galerie…"
+                    val out = runCatching { vault.export(chosen) }
+                    busy = null
+                    out.onSuccess { vm.say(if (it > 1) "$it éléments remis dans la galerie" else "$it élément remis dans la galerie"); vm.repo.scheduleReload(0) }
+                        .onFailure { vm.say(it.message ?: "Erreur") }
+                    selected = emptySet()
                 }
-            }
+            }, BarAction(Icons.Rounded.Delete, "Supprimer", c.error) { confirmDelete = true })
+        }, bar = {
+            TopAppBar(navigationIcon = { BackButton(leave) }, title = { BarTitle("Dossier verrouillé", if (items.isEmpty()) null else "${items.size} élément" + if (items.size > 1) "s" else "") }, actions = {
+                IconButton(onClick = { vault.lockNow() }) { Icon(Icons.Rounded.LockOpen, "Verrouiller") }
+                MoreMenu(listOfNotNull(
+                    MenuItem("Verrouiller maintenant", Icons.Rounded.Lock) { vault.lockNow() },
+                    MenuItem("Changer le code", Icons.Rounded.Password) { changingPin = true },
+                    if (canUseBiometric(context)) MenuItem(if (bioOn) "Désactiver l'empreinte" else "Ouvrir avec l'empreinte", Icons.Rounded.Fingerprint) {
+                        if (bioOn) { vault.disableBiometric(); bioOn = false }
+                        else {
+                            val cipher = vault.bioEncryptCipher()
+                            if (cipher != null && activity != null) askBiometric(activity, "Activer l'empreinte", cipher) { ok ->
+                                bioOn = vault.enableBiometric(ok)
+                                vm.say(if (bioOn) "Empreinte activée" else "Activation impossible")
+                            }
+                        }
+                    } else null,
+                ))
+            })
+        }) { pad ->
             if (items.isEmpty()) EmptyState(Icons.Rounded.Shield, "Le dossier verrouillé est vide",
-                "Dans Photos ou un album, sélectionne des photos (appui long), puis ⋮ › Dossier verrouillé.")
-            else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 2.dp, end = 2.dp, bottom = 32.dp),
+                "Dans Photos ou un album, sélectionne des photos (appui long), puis « Plus » › Dossier verrouillé.")
+            else LazyVerticalGrid(GridCells.Adaptive(110.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = pad),
                 horizontalArrangement = Arrangement.spacedBy(2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 items(items, key = { it.id }) { item ->
                     val isSel = item.id in selected
@@ -366,29 +375,21 @@ private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>
                         val thumb by produceState<ImageBitmap?>(null, item.id) {
                             value = vault.thumb(item)?.let { b -> BitmapFactory.decodeByteArray(b, 0, b.size)?.asImageBitmap() }
                         }
-                        thumb?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().padding(if (isSel) 10.dp else 0.dp)) }
+                        thumb?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize().then(if (isSel) Modifier.padding(8.dp).clip(RoundedCornerShape(14.dp)) else Modifier)) }
                         if (item.isVideo) Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.align(Alignment.TopEnd).padding(4.dp))
-                        if (isSel) Icon(Icons.Rounded.CheckCircle, null, tint = c.primary, modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(c.surface, CircleShape))
+                        if (isSel) Icon(Icons.Rounded.CheckCircle, "Sélectionné", tint = c.primary, modifier = Modifier.align(Alignment.TopStart).padding(4.dp).background(Color.White, CircleShape))
                     }
                 }
             }
         }
-        busy?.let { label ->
-            Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable(enabled = true) {}, contentAlignment = Alignment.Center) {
-                Column(Modifier.clip(RoundedCornerShape(20.dp)).background(c.surface).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(label, color = c.onSurface)
-                }
-            }
-        }
+        busy?.let { Busy(it) }
     }
-    if (confirmDelete) AlertDialog(
+    if (confirmDelete) Alert(
         onDismissRequest = { confirmDelete = false },
         title = { Text("Supprimer définitivement ?") },
         text = { Text((if (chosen.size > 1) "Ces ${chosen.size} éléments seront supprimés" else "Cet élément sera supprimé") + " pour de bon (le dossier verrouillé n'a pas de corbeille).") },
-        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { vault.delete(chosen); selected = emptySet() } }) { Text("Supprimer", color = c.error) } },
-        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } },
+        confirmButton = { TextButton(onClick = { confirmDelete = false; scope.launch { vault.delete(chosen); selected = emptySet() } }) { Text("Supprimer") } },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Annuler") } }, danger = true,
     )
     if (changingPin) {
         var old by remember { mutableStateOf("") }
@@ -399,17 +400,16 @@ private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>
             title = { Text("Changer le code") },
             text = {
                 Column {
-                    OutlinedTextField(old, { old = it.filter(Char::isDigit).take(12) }, label = { Text("Code actuel") }, singleLine = true,
+                    OutlinedTextField(old, { old = it.filter(Char::isDigit).take(12) }, label = { Text("Code actuel") },
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                    OutlinedTextField(new, { new = it.filter(Char::isDigit).take(12) }, label = { Text("Nouveau code (4 à 12 chiffres)") }, singleLine = true,
+                    OutlinedTextField(new, { new = it.filter(Char::isDigit).take(12) }, label = { Text("Nouveau code (4 à 12 chiffres)") },
                         visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
-                    err?.let { Text(it, color = c.error) }
+                    err?.let { Text(it, color = c.error, fontSize = 15.sp, modifier = Modifier.padding(start = 16.dp, top = 10.dp)) }
                 }
             },
-            confirmButton = { TextButton(enabled = old.length >= 4 && new.length >= 4, onClick = {
+            confirmButton = { Button(enabled = old.length >= 4 && new.length >= 4, onClick = {
                 scope.launch { if (vault.changePin(old, new)) { changingPin = false; vm.say("Code changé") } else err = "Code actuel incorrect" }
             }) { Text("Changer") } },
-            dismissButton = { TextButton(onClick = { changingPin = false }) { Text("Annuler") } },
         )
     }
 }
@@ -419,17 +419,22 @@ private fun VaultContent(vm: MainViewModel, vault: Vault, items: List<VaultItem>
 private fun VaultImageViewer(vm: MainViewModel, vault: Vault, images: List<VaultItem>, start: Int, onClose: () -> Unit) {
     BackHandler { onClose() }
     androidx.compose.runtime.DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
+    val behind = rememberBehind()
     val pager = rememberPagerState(start.coerceIn(0, (images.size - 1).coerceAtLeast(0))) { images.size }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
-        HorizontalPager(pager, Modifier.fillMaxSize(), key = { images[it].id }) { i ->
+        HorizontalPager(pager, Modifier.fillMaxSize().glassSource(behind), key = { images[it].id }) { i ->
             val bytes by produceState<ByteArray?>(null, images[i].id) { value = runCatching { vault.read(images[i]) }.getOrNull() }
             val b = bytes
             if (b == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Color.White) }
             else AsyncImage(b, images[i].name, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
         }
-        Row(Modifier.fillMaxWidth().background(Color(0x99000000)).statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour", tint = Color.White) }
-            Text(images.getOrNull(pager.currentPage)?.name ?: "", color = Color.White, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GlassIcon(behind, Icons.AutoMirrored.Rounded.ArrowBack, "Retour", onClose)
+            Box(Modifier.weight(1f).padding(start = 10.dp, end = 58.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.glass(behind, CircleShape).heightIn(min = 44.dp).padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                    Text(images.getOrNull(pager.currentPage)?.name ?: "", fontSize = 15.sp, lineHeight = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
+                }
+            }
         }
     }
 }

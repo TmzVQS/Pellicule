@@ -36,7 +36,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +60,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -90,24 +92,25 @@ fun rememberToday(): java.time.LocalDate {
 
 /** Vignette : photo recadrée, durée pour les vidéos, cœur des favoris, coche en sélection. */
 @Composable
-fun Thumb(m: Media, selected: Boolean, selecting: Boolean, modifier: Modifier = Modifier, corner: Int = 0, square: Boolean = true) {
+fun Thumb(m: Media, selected: Boolean, selecting: Boolean, modifier: Modifier = Modifier, corner: Int = 0, square: Boolean = true, bare: Boolean = false) {
     val context = LocalContext.current
     val c = MaterialTheme.colorScheme
+    val px = if (bare) 640 else 320 // les couvertures sont bien plus grandes que les vignettes de la grille
     Box(modifier.let { if (square) it.aspectRatio(1f) else it }.clip(RoundedCornerShape(corner.dp)).background(c.surfaceContainerHigh)) {
         AsyncImage(
-            model = ImageRequest.Builder(context).data(app.pellicule.data.GalleryThumb(m.uri)).size(320).precision(Precision.INEXACT).crossfade(120)
-                .memoryCacheKey("t${m.id}-${m.modified}").build(),
+            model = ImageRequest.Builder(context).data(app.pellicule.data.GalleryThumb(m.uri, px)).size(px).precision(Precision.INEXACT).crossfade(120)
+                .memoryCacheKey("t${m.id}-${m.modified}" + if (bare) "-g" else "").build(),
             contentDescription = m.name, contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize().padding(if (selected) 10.dp else 0.dp).clip(RoundedCornerShape(if (selected) 10.dp else 0.dp)),
+            modifier = Modifier.fillMaxSize().then(if (selected) Modifier.padding(8.dp).clip(RoundedCornerShape(14.dp)) else Modifier),
         )
-        if (m.isVideo) Row(Modifier.align(Alignment.TopEnd).padding(5.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(formatDuration(m.duration), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(14.dp))
+        if (m.isVideo && !bare) Row(Modifier.align(Alignment.BottomEnd).padding(5.dp).background(Color(0x73000000), CircleShape).padding(start = 3.dp, end = 7.dp, top = 1.dp, bottom = 1.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Rounded.PlayArrow, null, tint = Color.White, modifier = Modifier.size(13.dp))
+            Text(formatDuration(m.duration), color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.SemiBold)
         }
-        if (m.favorite) Icon(Icons.Rounded.Favorite, "Favori", tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(5.dp).size(14.dp))
+        if (m.favorite && !bare) Icon(Icons.Rounded.Favorite, "Favori", tint = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(6.dp).size(15.dp))
         if (selected) Icon(Icons.Rounded.CheckCircle, "Sélectionné", tint = c.primary,
-            modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp).background(c.surface, CircleShape))
-        else if (selecting) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(18.dp).border(1.5.dp, Color.White, CircleShape))
+            modifier = Modifier.align(Alignment.TopStart).padding(4.dp).size(22.dp).background(Color.White, CircleShape))
+        else if (selecting) Box(Modifier.align(Alignment.TopStart).padding(6.dp).size(20.dp).background(Color(0x40000000), CircleShape).border(1.5.dp, Color.White, CircleShape))
     }
 }
 
@@ -127,7 +130,8 @@ fun MediaGrid(
     state: LazyGridState,
     modifier: Modifier = Modifier,
     grouped: Boolean = true,
-    bottomPadding: androidx.compose.ui.unit.Dp = 96.dp,
+    bottomPadding: androidx.compose.ui.unit.Dp = LocalBottomPad.current,
+    topPadding: androidx.compose.ui.unit.Dp = 0.dp,
     header: (@Composable () -> Unit)? = null,
 ) {
     val byMonth = columns >= 6
@@ -149,7 +153,7 @@ fun MediaGrid(
     Box(modifier.fillMaxSize()) {
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns), state = state,
-            contentPadding = PaddingValues(bottom = bottomPadding),
+            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap),
             verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(gap),
             modifier = Modifier.fillMaxSize()
@@ -211,11 +215,11 @@ fun MediaGrid(
             sections.forEach { s ->
                 if (grouped) item(span = { GridItemSpan(maxLineSpan) }, key = "s-" + s.key) {
                     val all = s.items.all { it.id in selection }
-                    Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 18.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(s.title, fontSize = if (byMonth) 18.sp else 15.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f))
+                    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp).height(48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(s.title, fontSize = if (byMonth) 22.sp else 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).semantics { heading() })
                         // Toute la journée d'un coup
-                        if (selecting) Checkbox(all, { on -> onSelect(s.items.map { it.id }, on) }, Modifier.height(24.dp))
+                        if (selecting) Checkbox(all, { on -> onSelect(s.items.map { it.id }, on) }, Modifier.semantics { contentDescription = "Tout sélectionner : ${s.title}" })
                     }
                 }
                 items(s.items, key = { it.id }) { m ->
@@ -232,7 +236,7 @@ fun MediaGrid(
                 }
             }
         }
-        if (flat.size > 120) FastScroller(state, sections, Modifier.align(Alignment.CenterEnd))
+        if (flat.size > 120) FastScroller(state, sections, Modifier.align(Alignment.CenterEnd).padding(top = 52.dp, bottom = bottomPadding))
     }
 }
 
@@ -269,13 +273,13 @@ private fun FastScroller(state: LazyGridState, sections: List<Timeline.Section<M
             }) {
                 val y = (current * (h - thumbH)).coerceIn(0f, h - thumbH)
                 Box(Modifier.offset { IntOffset(0, y.roundToInt()) }.align(Alignment.TopEnd).padding(end = 4.dp)
-                    .size(width = 8.dp, height = 48.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.primary))
+                    .size(width = if (dragging) 8.dp else 5.dp, height = 48.dp).clip(CircleShape).background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (dragging) .75f else .4f)))
                 if (dragging) {
                     val idx = (fraction * (total - 1)).roundToInt()
                     val label = starts.lastOrNull { it.first <= idx }?.second ?: ""
-                    Text(label, color = MaterialTheme.colorScheme.onPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                    Text(label, color = MaterialTheme.colorScheme.onPrimary, fontSize = 15.sp, lineHeight = 20.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.offset { IntOffset(-(170.dp.roundToPx()), y.roundToInt() + 8) }.align(Alignment.TopEnd)
-                            .clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primary).padding(horizontal = 12.dp, vertical = 6.dp))
+                            .clip(CircleShape).background(MaterialTheme.colorScheme.primary).padding(horizontal = 16.dp, vertical = 8.dp))
                 }
             }
         }
@@ -286,15 +290,15 @@ private fun FastScroller(state: LazyGridState, sections: List<Timeline.Section<M
 @Composable
 fun Memories(memories: Map<Int, List<Media>>, onOpen: (List<Media>) -> Unit) {
     if (memories.isEmpty()) return
-    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-        modifier = Modifier.padding(top = 8.dp)) {
+    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)) {
         memories.entries.sortedBy { it.key }.forEach { (years, list) ->
             item(key = "m$years") {
-                Box(Modifier.width(130.dp).height(180.dp).clip(RoundedCornerShape(16.dp)).clickable { onOpen(list) }) {
-                    Thumb(list.first(), false, false, Modifier.fillMaxSize(), square = false)
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xAA000000)))))
-                    Text(if (years == 1) "Il y a 1 an" else "Il y a $years ans", color = Color.White, fontWeight = FontWeight.SemiBold,
-                        fontSize = 15.sp, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
+                Box(Modifier.width(158.dp).height(210.dp).clip(RoundedCornerShape(22.dp)).clickable { onOpen(list) }) {
+                    Thumb(list.first(), false, false, Modifier.fillMaxSize(), square = false, bare = true)
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Transparent, Color(0xB3000000)))))
+                    Text(if (years == 1) "Il y a 1 an" else "Il y a $years ans", color = Color.White, fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp, lineHeight = 24.sp, modifier = Modifier.align(Alignment.BottomStart).padding(14.dp))
                 }
             }
         }

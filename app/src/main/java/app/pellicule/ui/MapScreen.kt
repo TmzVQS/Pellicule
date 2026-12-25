@@ -15,15 +15,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Map
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -35,6 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -73,7 +72,6 @@ private fun paths(w: WorldMap): MapPaths {
 }
 
 /** Carte des photos : le monde (inclus dans l'appli, sans Internet), les photos regroupées par endroit. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapScreen(vm: MainViewModel) {
     val c = MaterialTheme.colorScheme
@@ -126,17 +124,8 @@ fun MapScreen(vm: MainViewModel) {
     val bubble = 56.dp
     val bubblePx = with(density) { bubble.toPx() }
 
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            navigationIcon = { IconButton(onClick = { vm.back() }) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Retour") } },
-            title = {
-                Column {
-                    Text("Carte")
-                    pts?.let { Text("${it.size} photo${if (it.size > 1) "s" else ""} localisée${if (it.size > 1) "s" else ""}", fontSize = 12.sp, color = c.onSurfaceVariant) }
-                }
-            },
-        )
-        Box(Modifier.weight(1f).fillMaxSize().clip(RoundedCornerShape(0.dp)).onSizeChanged { size = it }
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().clipToBounds().onSizeChanged { size = it }
             .pointerInput(Unit) { detectTapGestures(onDoubleTap = { zoomAt(it, 2.5f) }) }
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, pan, zoom, _ ->
@@ -159,12 +148,12 @@ fun MapScreen(vm: MainViewModel) {
                     drawPath(m.borders, Color(0x66888888), style = Stroke(width = 1.2f / world))
                 }
             }
-            if (m == null || pts == null) LinearProgressIndicator(Modifier.align(Alignment.TopCenter))
-            else if (pts.isEmpty()) Column(Modifier.align(Alignment.Center).background(c.surface.copy(alpha = 0.9f), RoundedCornerShape(16.dp)).padding(20.dp),
+            if (m == null || pts == null) LinearProgressIndicator(Modifier.align(Alignment.Center))
+            else if (pts.isEmpty()) Column(Modifier.align(Alignment.Center).padding(24.dp).background(c.surfaceContainerLowest, RoundedCornerShape(22.dp)).padding(22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(Icons.Rounded.Map, null, tint = c.primary)
-                Text("Aucune photo localisée pour l'instant", fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 8.dp))
-                Text("Les photos prises avec la position activée apparaissent ici une fois analysées.", fontSize = 13.sp, color = c.onSurfaceVariant)
+                Text("Aucune photo localisée pour l'instant", fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+                Text("Les photos prises avec la position activée apparaissent ici une fois analysées.", fontSize = 14.sp, lineHeight = 19.sp, textAlign = TextAlign.Center, color = c.onSurfaceVariant)
             }
             // Pastilles : les photos de chaque endroit, regroupées selon le zoom
             if (pts != null && world > 0f) {
@@ -176,15 +165,21 @@ fun MapScreen(vm: MainViewModel) {
                 MapClusters.cluster(screen, cellPx).take(80).forEach { cl ->
                     val items = cl.ids.mapNotNull { byId[it]?.first }.sortedByDescending { it.date }
                     Box(Modifier.offset { IntOffset((cl.x - bubblePx / 2).roundToInt(), (cl.y - bubblePx / 2).roundToInt()) }
-                        .size(bubble).clip(RoundedCornerShape(14.dp)).border(2.dp, Color.White, RoundedCornerShape(14.dp))
+                        .size(bubble).shadow(4.dp, RoundedCornerShape(16.dp)).clip(RoundedCornerShape(16.dp)).border(2.5.dp, Color.White, RoundedCornerShape(16.dp))
                         .clickable { vm.push(Screen.MapPhotos(items.map { it.id })) }) {
-                        Thumb(items.first(), false, false, Modifier.size(bubble))
-                        if (items.size > 1) Text("${items.size}", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        Thumb(items.first(), false, false, Modifier.size(bubble), bare = true)
+                        if (items.size > 1) Text("${items.size}", color = Color.White, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold,
                             modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color(0xCC000000), CircleShape).padding(horizontal = 5.dp, vertical = 1.dp))
                     }
                 }
             }
         }
+        // Barre posée sur la carte
+        TopAppBar(navigationIcon = { BackButton(rememberLeave(vm)) }, title = {
+            Box(Modifier.shadow(3.dp, CircleShape).background(c.surfaceContainerLowest, CircleShape).padding(horizontal = 20.dp, vertical = 4.dp)) {
+                BarTitle("Carte", pts?.let { "${it.size} photo${if (it.size > 1) "s" else ""} localisée${if (it.size > 1) "s" else ""}" })
+            }
+        })
     }
 }
 

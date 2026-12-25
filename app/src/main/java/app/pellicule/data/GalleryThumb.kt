@@ -16,12 +16,12 @@ import coil3.request.Options
  * Vignette préparée et gardée par Android : faire défiler la grille ne relit plus chaque photo en entier
  * (12 Mpx décodés pour un carré d'un centimètre) ni chaque vidéo.
  */
-data class GalleryThumb(val uri: Uri) {
+data class GalleryThumb(val uri: Uri, val px: Int = 320) {
     class Factory : Fetcher.Factory<GalleryThumb> {
-        override fun create(data: GalleryThumb, options: Options, imageLoader: ImageLoader) = Fetcher { load(data.uri, options, imageLoader) }
+        override fun create(data: GalleryThumb, options: Options, imageLoader: ImageLoader) = Fetcher { load(data.uri, data.px, options, imageLoader) }
 
-        private suspend fun load(uri: Uri, options: Options, loader: ImageLoader): FetchResult? {
-            val bmp = runCatching { options.context.contentResolver.loadThumbnail(uri, Size(PX, PX), null) }.getOrNull()
+        private suspend fun load(uri: Uri, px: Int, options: Options, loader: ImageLoader): FetchResult? {
+            val bmp = runCatching { options.context.contentResolver.loadThumbnail(uri, Size(px, px), null) }.getOrNull()
             if (bmp != null) {
                 // Gardée du côté de la puce graphique : pas renvoyée à chaque image du défilement
                 val hw = runCatching { bmp.copy(Bitmap.Config.HARDWARE, false) }.getOrNull()
@@ -29,10 +29,8 @@ data class GalleryThumb(val uri: Uri) {
                 return ImageFetchResult((hw ?: bmp).asImage(), isSampled = true, dataSource = DataSource.DISK)
             }
             // Pas de vignette (format rare, élément à la corbeille…) : la photo elle-même, réduite
-            val image = loader.execute(ImageRequest.Builder(options.context).data(uri).size(PX).build()).image ?: return null
+            val image = loader.execute(ImageRequest.Builder(options.context).data(uri).size(px).build()).image ?: return null
             return ImageFetchResult(image, isSampled = true, dataSource = DataSource.DISK)
         }
     }
-
-    private companion object { const val PX = 320 }
 }

@@ -90,10 +90,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _tab = MutableStateFlow(Tab.PHOTOS)
     val tab: StateFlow<Tab> = _tab.asStateFlow()
 
-    /** Plein écran (visionneuse, éditeur) : barres masquées. */
+    /** Photo du dossier verrouillé affichée en grand (fond noir). */
     var immersive by mutableStateOf(false)
 
-    fun push(s: Screen) { clearSelection(); stack.add(s) }
+    fun push(s: Screen) {
+        // Deux touchers rapprochés pendant l'animation : un seul écran ouvert
+        if (s is Screen.Viewer && current is Screen.Viewer || s !is Screen.Viewer && s == current) return
+        clearSelection(); stack.add(s)
+    }
 
     /** Position de défilement de chaque écran ouvert : on la retrouve en revenant de la visionneuse. */
     private val gridStates = HashMap<Screen, LazyGridState>()

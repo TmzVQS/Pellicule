@@ -13,22 +13,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.RangeSlider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -48,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
 import app.pellicule.data.Media
 import app.pellicule.data.VideoTrim
 import kotlinx.coroutines.Dispatchers
@@ -62,7 +55,6 @@ import kotlinx.coroutines.withContext
  * Couper une vidéo : une bande d'images de toute la vidéo, deux poignées pour le début et la fin, et en
  * grand l'image à l'endroit de la poignée qu'on déplace. Puis on enregistre une copie.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TrimScreen(vm: MainViewModel, m: Media) {
     val context = LocalContext.current
@@ -84,9 +76,7 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
         withContext(Dispatchers.IO) { lock.withLock { runCatching { retriever.setDataSource(context, m.uri) }.onSuccess { ready = true } } }
     }
     DisposableEffect(Unit) {
-        vm.immersive = true
         onDispose {
-            vm.immersive = false
             // Libéré après la dernière image demandée (hors du fil d'affichage)
             vm.app.scope.launch(Dispatchers.IO) { lock.withLock { runCatching { retriever.release() } } }
         }
@@ -118,43 +108,40 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
 
     val changed = range.start > 0f || range.endInclusive < total
     val tooShort = range.endInclusive - range.start < 1000f
-    fun leave() { if (changed && progress < 0f) askLeave = true else vm.back() }
-    androidx.activity.compose.BackHandler { if (job == null) leave() }
+    val quit = rememberLeave(vm)
+    fun leave() { if (changed && progress < 0f) askLeave = true else quit() }
+    androidx.activity.compose.BackHandler(vm.current === LocalScreen.current) { if (job == null) leave() }
 
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { leave() }) { Icon(Icons.Rounded.Close, "Fermer", tint = Color.White) }
-            Text("Couper la vidéo", color = Color.White, fontSize = 18.sp, maxLines = 1, modifier = Modifier.weight(1f))
-            Button(enabled = changed && !tooShort && job == null, modifier = Modifier.padding(end = 8.dp), onClick = {
+        WorkBar("Couper", { leave() }, changed && !tooShort && job == null, {
                 progress = 0f
                 job = scope.launch {
                     runCatching { VideoTrim.trim(context, m, range.start.toLong(), range.endInclusive.toLong()) { progress = it } }
-                        .onSuccess { vm.say("Copie coupée enregistrée dans « ${m.bucket} »"); vm.repo.scheduleReload(0); vm.back() }
+                        .onSuccess { vm.say("Copie coupée enregistrée dans « ${m.bucket} »"); vm.repo.scheduleReload(0); quit() }
                         .onFailure { e -> if (e !is kotlinx.coroutines.CancellationException) vm.say(e.message ?: "Découpe impossible") }
                     progress = -1f; job = null
                 }
-            }) { Text("Enregistrer une copie") }
-        }
+        })
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             val b = big
             if (b != null) Image(b.asImageBitmap(), "Image à ${formatDuration(shownAt.toLong())}", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
             else CircularProgressIndicator(color = Color.White)
             Text((if (shownIsEnd) "Fin" else "Début") + " · " + formatDuration(shownAt.toLong()), color = Color.White, fontSize = 13.sp,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp).background(Color(0x99000000), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp))
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp).background(Color(0x99000000), RoundedCornerShape(50))
+                    .padding(horizontal = 14.dp, vertical = 6.dp))
         }
-        Column(Modifier.fillMaxWidth().background(Color(0xFF111111)).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).navigationBarsPadding().padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${formatDuration(range.start.toLong())} – ${formatDuration(range.endInclusive.toLong())}", color = Color.White, fontSize = 15.sp)
+                Text("${formatDuration(range.start.toLong())} – ${formatDuration(range.endInclusive.toLong())}", fontSize = 20.sp, lineHeight = 25.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(8.dp))
                 Text(if (tooShort) "au moins 1 s" else "(${formatDuration((range.endInclusive - range.start).toLong())})",
-                    color = if (tooShort) Color(0xFFFF8A80) else Color(0xFFAAAAAA), fontSize = 13.sp)
+                    color = if (tooShort) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 15.sp)
             }
             Spacer(Modifier.height(8.dp))
             // Bande d'images de toute la vidéo, sous les poignées
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 10.dp).clip(RoundedCornerShape(6.dp))) {
-                    strip.forEach { f -> Image(f.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).height(44.dp)) }
+                Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 10.dp).clip(RoundedCornerShape(12.dp))) {
+                    strip.forEach { f -> Image(f.asImageBitmap(), null, contentScale = ContentScale.Crop, modifier = Modifier.weight(1f).height(52.dp)) }
                 }
                 RangeSlider(range, { r ->
                     if (r.start != range.start) { shownAt = r.start; shownIsEnd = false }
@@ -168,20 +155,19 @@ fun TrimScreen(vm: MainViewModel, m: Media) {
                     // Les poignées sont au bord de l'écran : sans ça, les tirer déclencherait le geste « Retour » d'Android
                     modifier = Modifier.fillMaxWidth().systemGestureExclusion())
             }
-            Text("Tire les deux poignées pour garder seulement ce passage. L'original n'est pas modifié.", color = Color(0xFFAAAAAA), fontSize = 12.sp)
+            Text("Tire les deux poignées pour garder seulement ce passage. L'original n'est pas modifié.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp))
         }
     }
-    if (progress >= 0f) AlertDialog(
+    if (progress >= 0f) Alert(
         onDismissRequest = {},
         title = { Text("Découpe…") },
         text = { Column { LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()); Spacer(Modifier.height(8.dp)); Text("${(progress * 100).toInt()} %") } },
-        confirmButton = {},
-        dismissButton = { TextButton(onClick = { job?.cancel() }) { Text("Annuler") } },
+        confirmButton = { TextButton(onClick = { job?.cancel() }) { Text("Annuler") } },
     )
-    if (askLeave) AlertDialog(
+    if (askLeave) Alert(
         onDismissRequest = { askLeave = false },
         title = { Text("Abandonner la découpe ?") },
-        confirmButton = { TextButton(onClick = { askLeave = false; vm.back() }) { Text("Abandonner") } },
+        confirmButton = { TextButton(onClick = { askLeave = false; quit() }) { Text("Abandonner") } }, danger = true,
         dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Continuer") } },
     )
 }

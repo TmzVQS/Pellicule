@@ -42,6 +42,11 @@ class Store(context: Context) {
     val memories: StateFlow<Boolean> = _memories.asStateFlow()
     fun setMemories(on: Boolean) { sp.edit { putBoolean("memories", on) }; _memories.value = on }
 
+    private val _theme = MutableStateFlow(sp.getString("theme", "system") ?: "system")
+    /** Apparence : « system » (comme le téléphone), « light » ou « dark ». */
+    val theme: StateFlow<String> = _theme.asStateFlow()
+    fun setTheme(v: String) { sp.edit { putString("theme", v) }; _theme.value = v }
+
     private val _autoUpdate = bool("auto_update", true)
     val autoCheckUpdates: StateFlow<Boolean> = _autoUpdate.asStateFlow()
     fun setAutoCheckUpdates(on: Boolean) { sp.edit { putBoolean("auto_update", on) }; _autoUpdate.value = on }

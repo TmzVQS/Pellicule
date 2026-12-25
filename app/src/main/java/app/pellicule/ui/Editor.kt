@@ -26,26 +26,19 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.RotateRight
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Slider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -70,6 +63,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.border
+import androidx.compose.foundation.selection.selectable
 import app.pellicule.data.Media
 import app.pellicule.data.MediaOps
 import kotlinx.coroutines.Dispatchers
@@ -156,8 +154,8 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
     var askLeave by remember { mutableStateOf(false) }
     val changed = rotation != 0 || flip || angle != 0f || crop != Rect(0f, 0f, 1f, 1f) || adjust != Adjust()
 
-    DisposableEffect(Unit) { vm.immersive = true; onDispose { vm.immersive = false } }
-    BackHandler { if (changed) askLeave = true else vm.back() }
+    val leave = rememberLeave(vm)
+    BackHandler(vm.current === LocalScreen.current) { if (changed) askLeave = true else leave() }
     LaunchedEffect(media.id) {
         preview = withContext(Dispatchers.IO) {
             runCatching {
@@ -199,19 +197,17 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                 }
             }
             saving = false
-            result.onSuccess { vm.say("Copie modifiée enregistrée dans « ${media.bucket} »"); vm.repo.scheduleReload(0); vm.back() }
+            result.onSuccess { vm.say("Copie modifiée enregistrée dans « ${media.bucket} »"); vm.repo.scheduleReload(0); leave() }
                 .onFailure { vm.say(it.message ?: "Enregistrement impossible") }
         }
     }
 
+    val grey = MaterialTheme.colorScheme.onSurfaceVariant
     Column(Modifier.fillMaxSize().background(Color.Black)) {
-        Row(Modifier.fillMaxWidth().statusBarsPadding().padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { if (changed) askLeave = true else vm.back() }) { Icon(Icons.Rounded.Close, "Fermer", tint = Color.White) }
-            Text("Modifier", color = Color.White, fontSize = 18.sp, maxLines = 1, softWrap = false, modifier = Modifier.weight(1f))
+        WorkBar("Modifier", { if (changed) askLeave = true else leave() }, changed && !saving, { save() }) {
             if (changed) IconButton(onClick = { rotation = 0; flip = false; angle = 0f; crop = Rect(0f, 0f, 1f, 1f); ratio = 0f; adjust = Adjust() }) {
-                Icon(Icons.AutoMirrored.Rounded.Undo, "Réinitialiser", tint = Color.White)
+                Icon(Icons.AutoMirrored.Rounded.Undo, "Réinitialiser")
             }
-            Button(onClick = { save() }, enabled = changed && !saving, modifier = Modifier.padding(end = 8.dp)) { Text("Enregistrer une copie") }
         }
         @Composable fun picture(m: Modifier) = Box(m.padding(16.dp), contentAlignment = Alignment.Center) {
             val t = turned
@@ -223,30 +219,32 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
             if (saving) CircularProgressIndicator()
         }
         // Outils
-        @Composable fun toolbox(m: Modifier) = Column(m.background(Color(0xFF111111)).navigationBarsPadding().padding(bottom = 8.dp)) {
+        @Composable fun toolbox(m: Modifier) = Column(m.clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest).navigationBarsPadding().padding(top = 10.dp, bottom = 8.dp)) {
             when (tab) {
                 0 -> Column {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Redresser", color = Color.White, fontSize = 13.sp, modifier = Modifier.width(86.dp))
-                    Slider(angle, { angle = (it * 2).roundToInt() / 2f }, valueRange = -45f..45f, modifier = Modifier.weight(1f))
-                    Text(if (angle == 0f) "0°" else String.format(java.util.Locale.FRANCE, "%+.1f°", angle), color = Color.White, fontSize = 12.sp,
-                        modifier = Modifier.width(52.dp).clickable { angle = 0f })
+                    Text("Redresser", fontSize = 15.sp, maxLines = 1, softWrap = false, modifier = Modifier.width(96.dp))
+                    SoftSlider(angle, { angle = (it * 2).roundToInt() / 2f }, -45f..45f, "Redresser", Modifier.weight(1f))
+                    Text(if (angle == 0f) "0°" else String.format(java.util.Locale.FRANCE, "%+.1f°", angle), color = grey, fontSize = 14.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.End,
+                        modifier = Modifier.width(62.dp).clickable(onClickLabel = "Remettre à zéro") { angle = 0f }.padding(vertical = 14.dp))
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(onClick = { rotation = (rotation + 90) % 360; crop = Rect(0f, 0f, 1f, 1f); if (ratio != 0f) ratio = 0f }) { Icon(Icons.Rounded.RotateRight, "Pivoter", tint = Color.White) }
-                    IconButton(onClick = { flip = !flip; crop = Rect(1f - crop.right, crop.top, 1f - crop.left, crop.bottom) }) { Icon(Icons.Rounded.Flip, "Retourner", tint = Color.White) }
+                    IconButton(onClick = { rotation = (rotation + 90) % 360; crop = Rect(0f, 0f, 1f, 1f); if (ratio != 0f) ratio = 0f }) { Icon(Icons.Rounded.RotateRight, "Pivoter") }
+                    IconButton(onClick = { flip = !flip; crop = Rect(1f - crop.right, crop.top, 1f - crop.left, crop.bottom) }) { Icon(Icons.Rounded.Flip, "Retourner") }
+                    CompositionLocalProvider(LocalInCard provides true) {
                     listOf(0f to "Libre", 1f to "1:1", 4f / 3 to "4:3", 3f / 4 to "3:4", 3f / 2 to "3:2", 16f / 9 to "16:9", 9f / 16 to "9:16").forEach { (r, l) ->
-                        FilterChip(ratio == r, { applyRatio(r) }, { Text(l, color = Color.White) })
+                        FilterChip(ratio == r, { applyRatio(r) }, { Text(l) })
+                    }
                     }
                 }
                 }
                 1 -> Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
                     @Composable fun slider(label: String, v: Float, set: (Float) -> Unit) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(label, color = Color.White, fontSize = 13.sp, modifier = Modifier.width(96.dp))
-                            Slider(v, set, valueRange = -1f..1f, modifier = Modifier.weight(1f))
-                            Text("${(v * 100).roundToInt()}", color = Color.White, fontSize = 12.sp, modifier = Modifier.width(36.dp))
+                            Box(Modifier.width(96.dp)) { OneLine(label, max = 15.sp) }
+                            SoftSlider(v, set, -1f..1f, label, Modifier.weight(1f))
+                            Text("${(v * 100).roundToInt()}", color = grey, fontSize = 14.sp, maxLines = 1, softWrap = false, textAlign = TextAlign.End, modifier = Modifier.width(48.dp))
                         }
                     }
                     slider("Luminosité", adjust.brightness) { adjust = adjust.copy(brightness = it) }
@@ -254,26 +252,21 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
                     slider("Saturation", adjust.saturation) { adjust = adjust.copy(saturation = it) }
                     slider("Chaleur", adjust.warmth) { adjust = adjust.copy(warmth = it) }
                 }
-                else -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                else -> Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val small = remember(preview) { preview?.let { Bitmap.createScaledBitmap(it, 160, (160f * it.height / it.width).roundToInt().coerceAtLeast(1), true) } }
                     FILTERS.forEachIndexed { i, name ->
-                        Column(Modifier.clickable { adjust = adjust.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.clip(RoundedCornerShape(18.dp)).selectable(adjust.filter == i, role = Role.RadioButton) { adjust = adjust.copy(filter = i) }, horizontalAlignment = Alignment.CenterHorizontally) {
                             small?.let {
                                 Image(it.asImageBitmap(), name, contentScale = ContentScale.Crop,
                                     colorFilter = ColorFilter.colorMatrix(androidx.compose.ui.graphics.ColorMatrix(colorMatrix(Adjust(filter = i)).array)),
-                                    modifier = Modifier.size(72.dp).clip(RoundedCornerShape(10.dp))
-                                        .let { m -> if (adjust.filter == i) m.background(Color.White) else m })
+                                    modifier = Modifier.size(76.dp).then(if (adjust.filter == i) Modifier.border(2.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(18.dp)).padding(5.dp) else Modifier).clip(RoundedCornerShape(14.dp)))
                             }
-                            Text(name, color = if (adjust.filter == i) Color.White else Color(0xFFAAAAAA), fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                            Text(name, color = if (adjust.filter == i) MaterialTheme.colorScheme.primary else grey, fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp))
                         }
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                listOf("Recadrer", "Réglages", "Filtres").forEachIndexed { i, l ->
-                    TextButton(onClick = { tab = i }) { Text(l, color = if (tab == i) Color.White else Color(0xFF888888), fontSize = 15.sp) }
-                }
-            }
+            Segmented(listOf(0 to "Recadrer", 1 to "Réglages", 2 to "Filtres"), tab, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { tab = it }
         }
         // Paysage : la photo à gauche, les outils dans une colonne à droite (sinon la photo n'a plus de place)
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
@@ -286,10 +279,10 @@ fun EditorScreen(vm: MainViewModel, media: Media) {
             }
         }
     }
-    if (askLeave) AlertDialog(
+    if (askLeave) Alert(
         onDismissRequest = { askLeave = false },
         title = { Text("Abandonner les modifications ?") },
-        confirmButton = { TextButton(onClick = { askLeave = false; vm.back() }) { Text("Abandonner") } },
+        confirmButton = { TextButton(onClick = { askLeave = false; leave() }) { Text("Abandonner") } }, danger = true,
         dismissButton = { TextButton(onClick = { askLeave = false }) { Text("Continuer") } },
     )
 }
